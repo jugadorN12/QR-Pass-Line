@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApp, isEntityForVenue, isMasterAdminEmail } from '../context/AppContext'
 import type { TicketItem } from '../types'
 import { DottedQrImage, drawDottedQr } from '../components/DottedQrImage'
+import { TutorialButton } from '../components/SectionTutorial'
 import { formatCouponSchedule, formatCouponTimeBadge, getCouponBaseDate, parseDMY, SPANISH_DAY_NAMES, isLimitationExpired, isTicketForLimitation } from '../lib/dateUtils'
 
 export function SellerEmitPage() {
@@ -527,7 +528,10 @@ export function SellerEmitPage() {
             <span style={{ width: 28, height: 28, borderRadius: '50%', background: '#eff6ff', color: '#3b82f6', display: 'grid', placeItems: 'center', fontSize: 13 }}>➦</span>
           </div>
         </div>
-        <img src={logo} alt="" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <TutorialButton light />
+          <img src={logo} alt="" style={{ width: 36, height: 36, borderRadius: '50%', objectFit: 'cover', border: '1px solid #cbd5e1' }} />
+        </div>
       </header>
 
       {/* Main Content */}
@@ -563,6 +567,7 @@ export function SellerEmitPage() {
                 return (
                   <div
                     key={coupon.id}
+                    className="seller-coupon-card"
                     onClick={() => !isExhausted && setSelectedCouponId(coupon.id)}
                     style={{
                       display: 'flex',

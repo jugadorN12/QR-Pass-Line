@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApp, isMasterAdminEmail } from '../context/AppContext'
 import type { Role } from '../types'
 import { UserAvatar } from '../components/UserAvatar'
+import { TutorialButton } from '../components/SectionTutorial'
 
 type RoleOption = {
   key: Role | 'encargado'
@@ -156,16 +157,19 @@ export function RoleSelectionPage() {
           <img src={localStorage.getItem('qr-pass-line.logo') || '/app-icon.png'} alt="" />
           <strong>QR Pass Line</strong>
         </div>
-        <button className="role-exit-btn" type="button" onClick={() => setProfileOpen(true)} aria-label="Abrir perfil">
-          <UserAvatar
-            userId={currentUser.id}
-            name={currentUser.name}
-            email={currentUser.email}
-            avatar={currentUser.avatar}
-            size={36}
-            canEdit={false}
-          />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <TutorialButton />
+          <button className="role-exit-btn" type="button" onClick={() => setProfileOpen(true)} aria-label="Abrir perfil">
+            <UserAvatar
+              userId={currentUser.id}
+              name={currentUser.name}
+              email={currentUser.email}
+              avatar={currentUser.avatar}
+              size={36}
+              canEdit={false}
+            />
+          </button>
+        </div>
       </header>
 
       <main className="role-main">

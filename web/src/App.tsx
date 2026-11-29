@@ -4,6 +4,7 @@ import { useApp, isMasterAdminEmail } from './context/AppContext'
 import { isVenueEnabled } from './types'
 import { Shell } from './components/Shell'
 import { ForceChangePasswordModal } from './components/ForceChangePasswordModal'
+import { SectionTutorial } from './components/SectionTutorial'
 
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })))
 const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })))
@@ -173,6 +174,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ForceChangePasswordModal />
+      <SectionTutorial />
       <Suspense fallback={<main className="role-screen"><div className="role-main"><div className="role-card">Cargando...</div></div></main>}>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />

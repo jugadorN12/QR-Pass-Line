@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp, isMasterAdminEmail } from '../context/AppContext'
+import { TutorialButton } from './SectionTutorial'
 
 export function StaffHeader() {
   const { currentUser, logout, updateName, updateUserPassword, updateUserAvatar, venues, activeVenue, setAdminActiveVenue } = useApp()
@@ -81,9 +82,12 @@ export function StaffHeader() {
           </div>
         )}
 
-        <button className="manager-profile-trigger" type="button" onClick={() => setProfileOpen(true)} aria-label="Abrir perfil">
-          <img src={profilePhoto} alt="Perfil" />
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <TutorialButton />
+          <button className="manager-profile-trigger" type="button" onClick={() => setProfileOpen(true)} aria-label="Abrir perfil">
+            <img src={profilePhoto} alt="Perfil" />
+          </button>
+        </div>
       </header>
 
       {profileOpen ? (
