@@ -50,8 +50,8 @@ export function RoleSelectionPage() {
   const userVenue = (isMasterAdmin && activeVenue)
     ? activeVenue
     : (currentUser?.venueId
-        ? venues.find(v => v.id === currentUser.venueId) || null
-        : (activeVenue || venues.find(v => (v.name || '').toLowerCase().includes('cubano')) || venues[0] || null))
+      ? venues.find(v => v.id === currentUser.venueId) || null
+      : (activeVenue || venues.find(v => (v.name || '').toLowerCase().includes('cubano')) || venues[0] || null))
 
   const businessName = userVenue?.name || 'QR Pass Line'
   const businessLogo = userVenue?.logo || localStorage.getItem('qr-pass-line.logo') || '/app-icon.png'
