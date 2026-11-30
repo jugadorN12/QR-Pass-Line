@@ -1,4 +1,4 @@
-import { Component, useRef, useState, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import { QrScanner, type QrScannerRef } from '../components/QrScanner'
 import { useApp, isMasterAdminEmail } from '../context/AppContext'
 import { isVenueEnabled } from '../types'
@@ -115,6 +115,44 @@ function GatePageContent() {
   const isCanjeador = currentUser?.role === 'canjeador' || Boolean(currentUser?.roles?.includes('canjeador'))
   const isMasterAdmin = isMasterAdminEmail(currentUser?.email) || currentUser?.role === 'admin' || Boolean(currentUser?.roles?.includes('admin'))
   const isProcessingRef = useRef(false)
+  const geoCacheRef = useRef<{ lat: number; lng: number; updatedAt: number } | null>(null)
+
+  const requiresGeoFence = Boolean(
+    !isMasterAdmin &&
+    activeVenue &&
+    !activeVenue.isDemo &&
+    activeVenue.address &&
+    activeVenue.address.trim() &&
+    activeVenue.latitude &&
+    activeVenue.longitude
+  )
+
+  // Mantener ubicación GPS actualizada en segundo plano mientras el canjeador está en Puerta
+  useEffect(() => {
+    if (!requiresGeoFence || typeof navigator === 'undefined' || !navigator.geolocation) {
+      return
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        geoCacheRef.current = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          updatedAt: Date.now(),
+        }
+      },
+      () => {
+        // Ignorar errores transitorios del watcher; se validará al escanear si hace falta
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 30000,
+        timeout: 10000,
+      }
+    )
+    return () => {
+      navigator.geolocation.clearWatch(watchId)
+    }
+  }, [requiresGeoFence])
 
   function handleDismissScanResult() {
     setScanResult(null)
@@ -173,28 +211,34 @@ function GatePageContent() {
         return
       }
 
-      // 2. Verificar limitación de zona por GPS (solo si NO es DEMO y tiene dirección + coordenadas)
-      const requiresGeoFence =
-        !isMasterAdmin &&
-        activeVenue &&
-        !activeVenue.isDemo &&
-        Boolean(activeVenue.address && activeVenue.address.trim()) &&
-        Boolean(activeVenue.latitude && activeVenue.longitude)
-
+      // 2. Verificar limitación de zona por GPS (usa lectura en segundo plano si tiene < 60s para 0ms de demora)
       if (requiresGeoFence && activeVenue) {
-        const geo = await getCurrentPositionSafe(8000)
-        if (!geo.ok) {
-          setScanResult({
-            ok: false,
-            title: '📍 GPS REQUERIDO',
-            ticketCode: trimmed.toUpperCase(),
-            message: geo.message,
-            reason: 'geo_required',
-          })
-          return
+        const cached = geoCacheRef.current
+        let latToCheck: number
+        let lngToCheck: number
+
+        if (cached && Date.now() - cached.updatedAt < 60000) {
+          latToCheck = cached.lat
+          lngToCheck = cached.lng
+        } else {
+          const geo = await getCurrentPositionSafe(6000)
+          if (!geo.ok) {
+            setScanResult({
+              ok: false,
+              title: '📍 GPS REQUERIDO',
+              ticketCode: trimmed.toUpperCase(),
+              message: geo.message,
+              reason: 'geo_required',
+            })
+            return
+          }
+          latToCheck = geo.lat
+          lngToCheck = geo.lng
+          geoCacheRef.current = { lat: geo.lat, lng: geo.lng, updatedAt: Date.now() }
         }
+
         const maxRadius = activeVenue.radius && activeVenue.radius > 0 ? activeVenue.radius : 50
-        const dist = distanceInMeters(geo.lat, geo.lng, activeVenue.latitude, activeVenue.longitude)
+        const dist = distanceInMeters(latToCheck, lngToCheck, activeVenue.latitude, activeVenue.longitude)
         if (dist > maxRadius) {
           setScanResult({
             ok: false,

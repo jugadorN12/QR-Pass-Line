@@ -1373,13 +1373,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Mark as redeemed in Firestore and local state
+      // Confirmación instantánea en memoria + sincronización inmediata a Firestore en segundo plano
       const redeemedAt = new Date().toISOString()
       const redeemedBy = currentUser?.id ?? 'staff'
       const updates = { redeemedAt, redeemedBy }
-      await updateDoc(doc(db, 'tickets', ticket.id), updates)
-
+      const previousTicket = ticket
       const redeemed: Ticket = { ...ticket, ...updates }
+
       setData((prev) => {
         const index = prev.tickets.findIndex((item) => item.id === ticket!.id || (item.code && item.code.trim().toUpperCase() === normalizedCode))
         const nextTickets = index >= 0
@@ -1388,6 +1388,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           tickets: nextTickets,
+        }
+      })
+
+      void updateDoc(doc(db, 'tickets', ticket.id), updates).catch((err) => {
+        console.error('Error sincronizando canje con Firestore:', err)
+        // Solo revertir en memoria si fue rechazo explícito de permisos
+        if (err?.code === 'permission-denied') {
+          setData((prev) => ({
+            ...prev,
+            tickets: prev.tickets.map((item) => (item.id === previousTicket.id ? previousTicket : item)),
+          }))
         }
       })
 
