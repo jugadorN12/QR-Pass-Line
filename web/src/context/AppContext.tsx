@@ -880,23 +880,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return
       }
 
-      // 2. If user exists in Firestore database (scoped by venueId for non-superadmin), update their role
-      const q = isMasterAdmin
-        ? query(collection(db, 'users'), where('email', '==', cleanEmail))
-        : query(collection(db, 'users'), where('email', '==', cleanEmail), where('venueId', '==', venueId))
-      const snap = await getDocs(q)
-      if (!snap.empty) {
-        const foundDoc = snap.docs[0]
+      // 2. If user exists in Firestore database (same venue OR pending unassigned user), update their role
+      let foundDoc: any = null
+      if (isMasterAdmin) {
+        const snap = await getDocs(query(collection(db, 'users'), where('email', '==', cleanEmail)))
+        if (!snap.empty) foundDoc = snap.docs[0]
+      } else {
+        const snapVenue = await getDocs(query(collection(db, 'users'), where('email', '==', cleanEmail), where('venueId', '==', venueId)))
+        if (!snapVenue.empty) {
+          foundDoc = snapVenue.docs[0]
+        } else {
+          // Buscar si es una persona recién registrada ('pendiente' y sin local asignado todavía)
+          const snapPending = await getDocs(query(collection(db, 'users'), where('email', '==', cleanEmail), where('role', '==', 'pendiente')))
+          if (!snapPending.empty) {
+            const candidate = snapPending.docs[0]
+            const cVenue = String(candidate.data()?.venueId || '').trim()
+            if (!cVenue) {
+              foundDoc = candidate
+            }
+          }
+        }
+      }
+
+      if (foundDoc) {
         const docData = foundDoc.data()
-        const mergedRoles = Array.from(new Set([...(docData.roles || [docData.role]), ...assignedRoles])).filter(Boolean) as Role[]
+        const existingRealRoles = (Array.isArray(docData.roles) ? docData.roles : [docData.role]).filter((r: any) => Boolean(r) && r !== 'pendiente')
+        const mergedRoles = Array.from(new Set([...existingRealRoles, ...assignedRoles])).filter(Boolean) as Role[]
+        const nextPrimaryRole = mergedRoles[0] || primaryRole
         await updateDoc(doc(db, 'users', foundDoc.id), {
-          role: primaryRole,
+          role: nextPrimaryRole,
           roles: mergedRoles,
           venueId: venueId || docData.venueId || '',
         })
         const updatedUser = asUser(foundDoc.id, {
           ...docData,
-          role: primaryRole,
+          role: nextPrimaryRole,
           roles: mergedRoles,
           venueId: venueId || docData.venueId || '',
         })
@@ -933,7 +951,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         console.error('addMember creation notice:', err)
         if (err?.code === 'auth/email-already-in-use') {
           if (!isMasterAdmin) {
-            throw new Error('Ese correo ya está registrado en el sistema. Usá un correo distinto para este local.')
+            throw new Error('Ese correo ya pertenece a otro establecimiento o cuenta existente. Verificá si escribió bien su email o usá otro correo.')
           }
           const q2 = query(collection(db, 'users'), where('email', '==', cleanEmail))
           const snap2 = await getDocs(q2)

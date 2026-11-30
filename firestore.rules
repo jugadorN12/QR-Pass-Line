@@ -49,6 +49,13 @@ service cloud.firestore {
       );
     }
 
+    function isAnyOrganizer() {
+      return signedIn() && hasUserDoc() && (
+        ('role' in userDoc() && (userDoc().role == 'organizador' || userDoc().role == 'admin')) ||
+        ('roles' in userDoc() && userDoc().roles is list && ('organizador' in userDoc().roles || 'admin' in userDoc().roles))
+      );
+    }
+
     function isCanjeadorOfVenue(vId) {
       return isMasterAdmin() ||
         isOrganizerOfVenue(vId) || (
@@ -81,7 +88,8 @@ service cloud.firestore {
       allow read: if isMasterAdmin() || (
         signedIn() && (
           request.auth.uid == userId ||
-          ('venueId' in resource.data && sameVenue(resource.data.venueId))
+          ('venueId' in resource.data && sameVenue(resource.data.venueId)) ||
+          (isAnyOrganizer() && resource.data.get('role', '') == 'pendiente' && (!('venueId' in resource.data) || resource.data.venueId == ''))
         )
       );
 
@@ -110,6 +118,13 @@ service cloud.firestore {
         resource.data.get('role', '') != 'admin' &&
         request.resource.data.get('role', '') != 'admin' &&
         (!('roles' in resource.data) || !(resource.data.roles is list) || !('admin' in resource.data.roles)) &&
+        (!('roles' in request.resource.data) || !(request.resource.data.roles is list) || !('admin' in request.resource.data.roles))
+      ) || (
+        resource.data.get('role', '') == 'pendiente' &&
+        (!('venueId' in resource.data) || resource.data.venueId == '') &&
+        ('venueId' in request.resource.data) &&
+        isOrganizerOfVenue(request.resource.data.venueId) &&
+        request.resource.data.get('role', '') != 'admin' &&
         (!('roles' in request.resource.data) || !(request.resource.data.roles is list) || !('admin' in request.resource.data.roles))
       );
 
