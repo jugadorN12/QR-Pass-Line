@@ -40,6 +40,11 @@ function renderButtonsSelector(
       staffSupervisores: val,
       accesos: val,
       informes: val,
+      informesLec: val,
+      informesCanjeo: val,
+      informesCanjeables: val,
+      informesEscaneo: val,
+      informesAforo: val,
       fechas: val,
       linksPublicos: val,
       baneos: val,
@@ -164,6 +169,58 @@ function renderButtonsSelector(
             />
             <span>📊 INFORMES</span>
           </label>
+          <div style={{ paddingLeft: 24, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: state.informes ? 'pointer' : 'not-allowed', color: state.informes ? '#475569' : '#94a3b8' }}>
+              <input
+                type="checkbox"
+                checked={state.informesLec}
+                disabled={!state.informes}
+                onChange={() => toggle('informesLec')}
+                style={{ width: 14, height: 14, cursor: state.informes ? 'pointer' : 'not-allowed', accentColor: '#2563eb' }}
+              />
+              <span>LEC</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: state.informes ? 'pointer' : 'not-allowed', color: state.informes ? '#475569' : '#94a3b8' }}>
+              <input
+                type="checkbox"
+                checked={state.informesCanjeo}
+                disabled={!state.informes}
+                onChange={() => toggle('informesCanjeo')}
+                style={{ width: 14, height: 14, cursor: state.informes ? 'pointer' : 'not-allowed', accentColor: '#2563eb' }}
+              />
+              <span>CANJEO</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: state.informes ? 'pointer' : 'not-allowed', color: state.informes ? '#475569' : '#94a3b8' }}>
+              <input
+                type="checkbox"
+                checked={state.informesCanjeables}
+                disabled={!state.informes}
+                onChange={() => toggle('informesCanjeables')}
+                style={{ width: 14, height: 14, cursor: state.informes ? 'pointer' : 'not-allowed', accentColor: '#2563eb' }}
+              />
+              <span>CANJEABLES</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: state.informes ? 'pointer' : 'not-allowed', color: state.informes ? '#475569' : '#94a3b8' }}>
+              <input
+                type="checkbox"
+                checked={state.informesEscaneo}
+                disabled={!state.informes}
+                onChange={() => toggle('informesEscaneo')}
+                style={{ width: 14, height: 14, cursor: state.informes ? 'pointer' : 'not-allowed', accentColor: '#2563eb' }}
+              />
+              <span>ESCANEO</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: state.informes ? 'pointer' : 'not-allowed', color: state.informes ? '#475569' : '#94a3b8' }}>
+              <input
+                type="checkbox"
+                checked={state.informesAforo}
+                disabled={!state.informes}
+                onChange={() => toggle('informesAforo')}
+                style={{ width: 14, height: 14, cursor: state.informes ? 'pointer' : 'not-allowed', accentColor: '#2563eb' }}
+              />
+              <span>AFORO</span>
+            </label>
+          </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer', color: '#0f172a' }}>
             <input
               type="checkbox"
@@ -609,6 +666,11 @@ export function AdminDashboardPage() {
       staffSupervisores: v.visibleButtons?.staffSupervisores ?? true,
       accesos: v.visibleButtons?.accesos ?? true,
       informes: v.visibleButtons?.informes ?? true,
+      informesLec: v.visibleButtons?.informesLec ?? true,
+      informesCanjeo: v.visibleButtons?.informesCanjeo ?? true,
+      informesCanjeables: v.visibleButtons?.informesCanjeables ?? true,
+      informesEscaneo: v.visibleButtons?.informesEscaneo ?? true,
+      informesAforo: v.visibleButtons?.informesAforo ?? true,
       fechas: v.visibleButtons?.fechas ?? true,
       linksPublicos: v.visibleButtons?.linksPublicos ?? true,
       baneos: v.visibleButtons?.baneos ?? true,

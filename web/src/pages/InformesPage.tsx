@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp, isEntityForVenue } from '../context/AppContext'
 import { StaffHeader } from '../components/StaffHeader'
@@ -26,6 +26,28 @@ export function InformesPage() {
   const [maxCapacity, setMaxCapacity] = useState<number>(1200)
 
   const targetVenueId = activeVenue?.id || currentUser?.venueId
+
+  const vb = activeVenue?.visibleButtons
+  const showLec = vb?.informesLec ?? true
+  const showCanjeo = vb?.informesCanjeo ?? true
+  const showCanjeables = vb?.informesCanjeables ?? true
+  const showEscaneo = vb?.informesEscaneo ?? true
+  const showAforo = vb?.informesAforo ?? true
+
+  useEffect(() => {
+    const visible: Exclude<ReportType, null>[] = []
+    if (showLec) visible.push('LEC')
+    if (showCanjeo) visible.push('CANJEO')
+    if (showCanjeables) visible.push('CANJEABLES')
+    if (showEscaneo) visible.push('ESCANEO')
+    if (showAforo) visible.push('AFORO')
+
+    if (visible.length === 1 && selectedReport !== visible[0]) {
+      setSelectedReport(visible[0])
+    } else if (selectedReport && !visible.includes(selectedReport)) {
+      setSelectedReport(visible[0] ?? null)
+    }
+  }, [showLec, showCanjeo, showCanjeables, showEscaneo, showAforo, selectedReport])
 
   const venueTickets = useMemo(() => {
     if (currentUser?.role === 'admin' && !currentUser.venueId && !targetVenueId) return tickets
@@ -198,101 +220,117 @@ export function InformesPage() {
             </h1>
           </div>
 
-          {/* Grid de 5 Tarjetas como en la imagen */}
+          {/* Grid de Tarjetas */}
           <section className="doors-reports-grid">
             {/* 1. LEC */}
-            <div
-              className={`doors-report-card ${selectedReport === 'LEC' ? 'doors-report-card-active' : ''}`}
-              onClick={() => setSelectedReport(selectedReport === 'LEC' ? null : 'LEC')}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="doors-report-icon-box">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 3v18h18" />
-                  <rect x="7" y="10" width="3" height="8" rx="1" />
-                  <rect x="12" y="6" width="3" height="12" rx="1" />
-                  <rect x="17" y="13" width="3" height="5" rx="1" />
-                </svg>
+            {showLec && (
+              <div
+                className={`doors-report-card ${selectedReport === 'LEC' ? 'doors-report-card-active' : ''}`}
+                onClick={() => setSelectedReport(selectedReport === 'LEC' ? null : 'LEC')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="doors-report-icon-box">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 3v18h18" />
+                    <rect x="7" y="10" width="3" height="8" rx="1" />
+                    <rect x="12" y="6" width="3" height="12" rx="1" />
+                    <rect x="17" y="13" width="3" height="5" rx="1" />
+                  </svg>
+                </div>
+                <strong className="doors-report-card-label">LEC</strong>
               </div>
-              <strong className="doors-report-card-label">LEC</strong>
-            </div>
+            )}
 
             {/* 2. CANJEO */}
-            <div
-              className={`doors-report-card ${selectedReport === 'CANJEO' ? 'doors-report-card-active' : ''}`}
-              onClick={() => setSelectedReport(selectedReport === 'CANJEO' ? null : 'CANJEO')}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="doors-report-icon-box">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                  <polyline points="10 17 15 12 10 7" />
-                  <line x1="15" y1="12" x2="3" y2="12" />
-                </svg>
+            {showCanjeo && (
+              <div
+                className={`doors-report-card ${selectedReport === 'CANJEO' ? 'doors-report-card-active' : ''}`}
+                onClick={() => setSelectedReport(selectedReport === 'CANJEO' ? null : 'CANJEO')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="doors-report-icon-box">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                    <polyline points="10 17 15 12 10 7" />
+                    <line x1="15" y1="12" x2="3" y2="12" />
+                  </svg>
+                </div>
+                <strong className="doors-report-card-label">CANJEO</strong>
               </div>
-              <strong className="doors-report-card-label">CANJEO</strong>
-            </div>
+            )}
 
             {/* 3. CANJEABLES */}
-            <div
-              className={`doors-report-card ${selectedReport === 'CANJEABLES' ? 'doors-report-card-active' : ''}`}
-              onClick={() => setSelectedReport(selectedReport === 'CANJEABLES' ? null : 'CANJEABLES')}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="doors-report-icon-box">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="6" width="16" height="12" rx="2" />
-                  <circle cx="2" cy="12" r="2" fill="#fff" />
-                  <circle cx="18" cy="12" r="2" fill="#fff" />
-                  <path d="M6 6v12" strokeDasharray="2 2" />
-                  <path d="M7 3h13a2 2 0 0 1 2 2v10" />
-                </svg>
+            {showCanjeables && (
+              <div
+                className={`doors-report-card ${selectedReport === 'CANJEABLES' ? 'doors-report-card-active' : ''}`}
+                onClick={() => setSelectedReport(selectedReport === 'CANJEABLES' ? null : 'CANJEABLES')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="doors-report-icon-box">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="2" y="6" width="16" height="12" rx="2" />
+                    <circle cx="2" cy="12" r="2" fill="#fff" />
+                    <circle cx="18" cy="12" r="2" fill="#fff" />
+                    <path d="M6 6v12" strokeDasharray="2 2" />
+                    <path d="M7 3h13a2 2 0 0 1 2 2v10" />
+                  </svg>
+                </div>
+                <strong className="doors-report-card-label">CANJEABLES</strong>
               </div>
-              <strong className="doors-report-card-label">CANJEABLES</strong>
-            </div>
+            )}
 
             {/* 4. ESCANEO */}
-            <div
-              className={`doors-report-card ${selectedReport === 'ESCANEO' ? 'doors-report-card-active' : ''}`}
-              onClick={() => setSelectedReport(selectedReport === 'ESCANEO' ? null : 'ESCANEO')}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="doors-report-icon-box">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="5" y="2" width="14" height="20" rx="3" />
-                  <line x1="12" y1="18" x2="12.01" y2="18" strokeWidth="2.5" />
-                  <path d="M9 7h6" />
-                  <path d="M9 10h6" />
-                  <path d="M9 13h4" />
-                </svg>
+            {showEscaneo && (
+              <div
+                className={`doors-report-card ${selectedReport === 'ESCANEO' ? 'doors-report-card-active' : ''}`}
+                onClick={() => setSelectedReport(selectedReport === 'ESCANEO' ? null : 'ESCANEO')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="doors-report-icon-box">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="5" y="2" width="14" height="20" rx="3" />
+                    <line x1="12" y1="18" x2="12.01" y2="18" strokeWidth="2.5" />
+                    <path d="M9 7h6" />
+                    <path d="M9 10h6" />
+                    <path d="M9 13h4" />
+                  </svg>
+                </div>
+                <strong className="doors-report-card-label">ESCANEO</strong>
               </div>
-              <strong className="doors-report-card-label">ESCANEO</strong>
-            </div>
+            )}
 
             {/* 5. AFORO */}
-            <div
-              className={`doors-report-card ${selectedReport === 'AFORO' ? 'doors-report-card-active' : ''}`}
-              onClick={() => setSelectedReport(selectedReport === 'AFORO' ? null : 'AFORO')}
-              role="button"
-              tabIndex={0}
-            >
-              <div className="doors-report-icon-box">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="7" r="3" />
-                  <circle cx="5" cy="9" r="2" />
-                  <circle cx="19" cy="9" r="2" />
-                  <path d="M16 21v-2a4 4 0 0 0-8 0v2" />
-                  <path d="M22 21v-2a3 3 0 0 0-3-3h-1" />
-                  <path d="M6 16H5a3 3 0 0 0-3 3v2" />
-                </svg>
+            {showAforo && (
+              <div
+                className={`doors-report-card ${selectedReport === 'AFORO' ? 'doors-report-card-active' : ''}`}
+                onClick={() => setSelectedReport(selectedReport === 'AFORO' ? null : 'AFORO')}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="doors-report-icon-box">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="7" r="3" />
+                    <circle cx="5" cy="9" r="2" />
+                    <circle cx="19" cy="9" r="2" />
+                    <path d="M16 21v-2a4 4 0 0 0-8 0v2" />
+                    <path d="M22 21v-2a3 3 0 0 0-3-3h-1" />
+                    <path d="M6 16H5a3 3 0 0 0-3 3v2" />
+                  </svg>
+                </div>
+                <strong className="doors-report-card-label">AFORO</strong>
               </div>
-              <strong className="doors-report-card-label">AFORO</strong>
-            </div>
+            )}
           </section>
+
+          {!showLec && !showCanjeo && !showCanjeables && !showEscaneo && !showAforo && (
+            <div style={{ padding: 24, textAlign: 'center', background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, color: '#64748b' }}>
+              No hay informes habilitados para este local.
+            </div>
+          )}
 
           {/* Detalle interactivo del informe seleccionado */}
           {selectedReport && (

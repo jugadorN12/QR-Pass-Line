@@ -24,6 +24,11 @@ export type VenueVisibleButtons = {
   staffSupervisores?: boolean
   accesos?: boolean
   informes?: boolean
+  informesLec?: boolean
+  informesCanjeo?: boolean
+  informesCanjeables?: boolean
+  informesEscaneo?: boolean
+  informesAforo?: boolean
   fechas?: boolean
   linksPublicos?: boolean
   baneos?: boolean
@@ -37,6 +42,11 @@ export const defaultVenueVisibleButtons: Required<VenueVisibleButtons> = {
   staffSupervisores: true,
   accesos: true,
   informes: true,
+  informesLec: true,
+  informesCanjeo: true,
+  informesCanjeables: true,
+  informesEscaneo: true,
+  informesAforo: true,
   fechas: true,
   linksPublicos: true,
   baneos: true,
