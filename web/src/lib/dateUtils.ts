@@ -554,8 +554,18 @@ export function getTicketEventDate(
     return `${y}-${m}-${day}`
   }
 
-  // 4. Fallback: fecha de emisión del ticket
+  // 4. Fallback: fecha de emisión del ticket aplicando jornada nocturna (hasta 06:00 AM pertenece a la noche anterior)
   if (ticket.issuedAt) {
+    const d = new Date(ticket.issuedAt)
+    if (!Number.isNaN(d.getTime())) {
+      if (d.getHours() < 6) {
+        d.setDate(d.getDate() - 1)
+      }
+      const y = d.getFullYear()
+      const m = String(d.getMonth() + 1).padStart(2, '0')
+      const day = String(d.getDate()).padStart(2, '0')
+      return `${y}-${m}-${day}`
+    }
     const raw = String(ticket.issuedAt).split('T')[0].trim()
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
   }
@@ -732,5 +742,246 @@ export function isTicketForLimitation(
 
   const ticketDateStr = getTicketEventDate(ticket, events, qrCatalog)
   return isLimitationMatchingDate(limitation, ticketDateStr)
+}
+
+export type TicketCouponBreakdownItem = {
+  couponId: string
+  couponName: string
+  quantity: number
+}
+
+/**
+ * Desglosa un ticket en sus cupones reales y cantidades de personas.
+ * Si el ticket fue ajustado en puerta a una cantidad menor, respeta el total real de `ticket.quantity`.
+ */
+export function getTicketItemsBreakdown(
+  ticket: Ticket,
+  qrCatalog?: any[]
+): TicketCouponBreakdownItem[] {
+  const totalQty = typeof ticket.quantity === 'number' && ticket.quantity > 0 ? ticket.quantity : 1
+
+  if (Array.isArray(ticket.items) && ticket.items.length > 0) {
+    const rawSum = ticket.items.reduce((s, it) => s + (typeof it.quantity === 'number' && it.quantity > 0 ? it.quantity : 0), 0)
+    if (rawSum <= 0) {
+      const first = ticket.items[0]
+      const cat = qrCatalog?.find((q: any) => q.id === (first.couponId || ticket.couponId))
+      return [{
+        couponId: first.couponId || ticket.couponId || 'general',
+        couponName: first.couponName || cat?.name || 'INGRESO GENERAL',
+        quantity: totalQty,
+      }]
+    }
+
+    if (rawSum === totalQty) {
+      return ticket.items
+        .filter((it) => (it.quantity || 0) > 0)
+        .map((it) => {
+          const cat = qrCatalog?.find((q: any) => q.id === it.couponId)
+          return {
+            couponId: it.couponId || 'general',
+            couponName: it.couponName || cat?.name || 'INGRESO GENERAL',
+            quantity: it.quantity,
+          }
+        })
+    }
+
+    // Si en puerta se ajustó el total (ej: de 4 a 3 personas), distribuir proporcionalmente hasta totalQty
+    let remaining = totalQty
+    return ticket.items
+      .filter((it) => (it.quantity || 0) > 0)
+      .map((it, idx, arr) => {
+        const cat = qrCatalog?.find((q: any) => q.id === it.couponId)
+        let q = 0
+        if (idx === arr.length - 1) {
+          q = Math.max(0, remaining)
+        } else {
+          q = Math.min(remaining, Math.round((it.quantity / rawSum) * totalQty))
+          remaining -= q
+        }
+        return {
+          couponId: it.couponId || 'general',
+          couponName: it.couponName || cat?.name || 'INGRESO GENERAL',
+          quantity: q,
+        }
+      })
+      .filter((it) => it.quantity > 0)
+  }
+
+  const cat = qrCatalog?.find((q: any) => q.id === ticket.couponId)
+  return [{
+    couponId: ticket.couponId || 'general',
+    couponName: cat?.name || 'INGRESO GENERAL',
+    quantity: totalQty,
+  }]
+}
+
+export type CouponAforoRow = {
+  couponId: string
+  couponName: string
+  qrsIssued: number
+  qrsRedeemed: number
+  personsIssued: number
+  personsRedeemed: number
+}
+
+export type SellerAforoRow = {
+  sellerId: string
+  sellerName: string
+  sellerAvatar?: string
+  qrsIssued: number
+  qrsRedeemed: number
+  personsIssued: number
+  personsRedeemed: number
+  coupons: CouponAforoRow[]
+}
+
+export type EventAforoReport = {
+  targetDate: string
+  totalQrsIssued: number
+  totalQrsRedeemed: number
+  totalPersonsIssued: number
+  totalPersonsRedeemed: number
+  byCoupon: CouponAforoRow[]
+  bySeller: SellerAforoRow[]
+}
+
+/**
+ * Calcula el aforo detallado por evento/noche (23:59 a 06:00 AM):
+ * total de personas ingresadas, desglose por tipo de cupón y detalle completo por vendedor.
+ */
+export function getDetailedEventAforo(
+  tickets: Ticket[],
+  users: any[],
+  qrCatalog: any[],
+  events: ClubEvent[],
+  targetDate: string
+): EventAforoReport {
+  const cleanDate = (targetDate || getTodayDateString()).split('T')[0]
+
+  const nightTickets = tickets.filter((t) => getTicketEventDate(t, events, qrCatalog) === cleanDate)
+
+  let totalQrsIssued = 0
+  let totalQrsRedeemed = 0
+  let totalPersonsIssued = 0
+  let totalPersonsRedeemed = 0
+
+  const couponMap = new Map<string, CouponAforoRow>()
+  const sellerMap = new Map<string, {
+    sellerId: string
+    sellerName: string
+    sellerAvatar?: string
+    qrsIssued: number
+    qrsRedeemed: number
+    personsIssued: number
+    personsRedeemed: number
+    couponMap: Map<string, CouponAforoRow>
+  }>()
+
+  for (const t of nightTickets) {
+    const isRedeemed = Boolean(t.redeemedAt)
+    const totalTicketPersons = typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1
+
+    totalQrsIssued += 1
+    totalPersonsIssued += totalTicketPersons
+    if (isRedeemed) {
+      totalQrsRedeemed += 1
+      totalPersonsRedeemed += totalTicketPersons
+    }
+
+    const sellerId = t.issuedBy || 'sin-vendedor'
+    const sellerObj = users.find((u: any) => u.id === sellerId)
+    const sellerName =
+      (t as any).sellerName ||
+      sellerObj?.name ||
+      sellerObj?.email?.split('@')[0] ||
+      'Vendedor / Link Público'
+    const sellerAvatar = sellerObj?.avatar || ''
+
+    if (!sellerMap.has(sellerId)) {
+      sellerMap.set(sellerId, {
+        sellerId,
+        sellerName,
+        sellerAvatar,
+        qrsIssued: 0,
+        qrsRedeemed: 0,
+        personsIssued: 0,
+        personsRedeemed: 0,
+        couponMap: new Map(),
+      })
+    }
+    const sEntry = sellerMap.get(sellerId)!
+    sEntry.qrsIssued += 1
+    sEntry.personsIssued += totalTicketPersons
+    if (isRedeemed) {
+      sEntry.qrsRedeemed += 1
+      sEntry.personsRedeemed += totalTicketPersons
+    }
+
+    const breakdown = getTicketItemsBreakdown(t, qrCatalog)
+    for (const item of breakdown) {
+      // Global por tipo de cupón
+      const cGlobal = couponMap.get(item.couponId) || {
+        couponId: item.couponId,
+        couponName: item.couponName,
+        qrsIssued: 0,
+        qrsRedeemed: 0,
+        personsIssued: 0,
+        personsRedeemed: 0,
+      }
+      cGlobal.qrsIssued += 1
+      cGlobal.personsIssued += item.quantity
+      if (isRedeemed) {
+        cGlobal.qrsRedeemed += 1
+        cGlobal.personsRedeemed += item.quantity
+      }
+      couponMap.set(item.couponId, cGlobal)
+
+      // Por vendedor + tipo de cupón
+      const cSeller = sEntry.couponMap.get(item.couponId) || {
+        couponId: item.couponId,
+        couponName: item.couponName,
+        qrsIssued: 0,
+        qrsRedeemed: 0,
+        personsIssued: 0,
+        personsRedeemed: 0,
+      }
+      cSeller.qrsIssued += 1
+      cSeller.personsIssued += item.quantity
+      if (isRedeemed) {
+        cSeller.qrsRedeemed += 1
+        cSeller.personsRedeemed += item.quantity
+      }
+      sEntry.couponMap.set(item.couponId, cSeller)
+    }
+  }
+
+  const byCoupon = Array.from(couponMap.values()).sort(
+    (a, b) => b.personsRedeemed - a.personsRedeemed || b.personsIssued - a.personsIssued
+  )
+
+  const bySeller: SellerAforoRow[] = Array.from(sellerMap.values())
+    .map((s) => ({
+      sellerId: s.sellerId,
+      sellerName: s.sellerName,
+      sellerAvatar: s.sellerAvatar,
+      qrsIssued: s.qrsIssued,
+      qrsRedeemed: s.qrsRedeemed,
+      personsIssued: s.personsIssued,
+      personsRedeemed: s.personsRedeemed,
+      coupons: Array.from(s.couponMap.values()).sort(
+        (a, b) => b.personsRedeemed - a.personsRedeemed || b.personsIssued - a.personsIssued
+      ),
+    }))
+    .sort((a, b) => b.personsRedeemed - a.personsRedeemed || b.personsIssued - a.personsIssued)
+
+  return {
+    targetDate: cleanDate,
+    totalQrsIssued,
+    totalQrsRedeemed,
+    totalPersonsIssued,
+    totalPersonsRedeemed,
+    byCoupon,
+    bySeller,
+  }
 }
 

@@ -6,6 +6,7 @@ import {
   getTodayDateString,
   formatDateLabel,
   getTicketActivitySummary,
+  getTicketItemsBreakdown,
   isLimitationMatchingDate,
 } from '../lib/dateUtils'
 
@@ -97,14 +98,20 @@ export function InformeLecPage() {
         )
         const limit = Number(limitObj?.quantity) || 0
 
-        // Emitted tickets by this seller for this coupon in selected time window
-        const emittedTickets = summary.issuedTickets.filter(
-          (t) => t.issuedBy === seller.id && t.couponId === coupon.id
-        )
-        const emitted = emittedTickets.reduce((acc, t) => acc + (typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1), 0)
-
-        // Redeemed tickets
-        const redeemed = emittedTickets.filter((t) => t.redeemedAt).reduce((acc, t) => acc + (typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1), 0)
+        // Emitted & redeemed persons by this seller for this coupon (supports combined/mixed QR items)
+        let emitted = 0
+        let redeemed = 0
+        for (const t of summary.issuedTickets) {
+          if (t.issuedBy !== seller.id) continue
+          const breakdown = getTicketItemsBreakdown(t, qrCatalog)
+          const matchedQty = breakdown
+            .filter((b) => b.couponId === coupon.id)
+            .reduce((s, b) => s + b.quantity, 0)
+          if (matchedQty > 0) {
+            emitted += matchedQty
+            if (t.redeemedAt) redeemed += matchedQty
+          }
+        }
         const notLoaded = Math.max(0, limit - emitted)
 
         // Filter based on "Ver emitidos: SI / No"

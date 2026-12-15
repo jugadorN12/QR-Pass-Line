@@ -2,15 +2,28 @@ import { useState, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useApp, isEntityForVenue } from '../context/AppContext'
 import { StaffHeader } from '../components/StaffHeader'
-import { getTicketEventDate, isLimitationExpired } from '../lib/dateUtils'
+import { getTicketEventDate, isLimitationExpired, getDetailedEventAforo, getTodayDateString } from '../lib/dateUtils'
 
 type ReportType = 'LEC' | 'CANJEO' | 'CANJEABLES' | 'ESCANEO' | 'AFORO' | null
+
+function getDefaultNightDate(): string {
+  const now = new Date()
+  if (now.getHours() < 6) {
+    now.setDate(now.getDate() - 1)
+  }
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
 
 export function InformesPage() {
   const { tickets, users, qrCatalog, limitations, events, venues, currentUser, activeVenue } = useApp()
   const [selectedReport, setSelectedReport] = useState<ReportType>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [dateFilter, setDateFilter] = useState<string>('')
+  const [aforoDate, setAforoDate] = useState<string>(() => getDefaultNightDate())
+  const [maxCapacity, setMaxCapacity] = useState<number>(1200)
 
   const targetVenueId = activeVenue?.id || currentUser?.venueId
 
@@ -77,11 +90,19 @@ export function InformesPage() {
     })
   }, [venueQrCatalog, venueTickets, limitations])
 
-  // Datos para AFORO
-  const capacityVenue = activeVenue || venues[0]
-  const maxCapacity = capacityVenue?.radius ? capacityVenue.radius * 20 : 1200 // Capacidad estimada
-  const currentOccupancy = redeemedTickets.reduce((acc, t) => acc + (typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1), 0)
-  const occupancyPercent = Math.min(100, Math.round((currentOccupancy / maxCapacity) * 100))
+  // Datos para AFORO detallado por evento/noche (23:59 a 06:00 AM)
+  const venueEvents = useMemo(() => {
+    return events
+      .filter((e) => isEntityForVenue(e.venueId, targetVenueId, venues))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+  }, [events, targetVenueId, venues])
+
+  const aforoReport = useMemo(() => {
+    return getDetailedEventAforo(venueTickets, users, venueQrCatalog, venueEvents, aforoDate || getTodayDateString())
+  }, [venueTickets, users, venueQrCatalog, venueEvents, aforoDate])
+
+  const currentOccupancy = aforoReport.totalPersonsRedeemed
+  const occupancyPercent = maxCapacity > 0 ? Math.min(100, Math.round((currentOccupancy / maxCapacity) * 100)) : 0
 
   // Filtros de búsqueda en LEC
   const filteredIssued = useMemo(() => {
@@ -309,6 +330,28 @@ export function InformesPage() {
                       Exportar CSV
                     </button>
                   )}
+                  {selectedReport === 'AFORO' && (
+                    <button
+                      type="button"
+                      className="doors-export-btn"
+                      onClick={() => {
+                        const rows = aforoReport.bySeller.flatMap((s) =>
+                          s.coupons.map((c) => ({
+                            Fecha_Evento: aforoReport.targetDate,
+                            Vendedor: s.sellerName,
+                            Tipo_Cupon: c.couponName,
+                            QRs_Emitidos: c.qrsIssued,
+                            QRs_Canjeados: c.qrsRedeemed,
+                            Personas_Emitidas: c.personsIssued,
+                            Personas_Ingresadas: c.personsRedeemed,
+                          }))
+                        )
+                        exportToCsv(rows, `aforo-detallado-${aforoReport.targetDate}`)
+                      }}
+                    >
+                      Exportar CSV Aforo
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="doors-edit-btn"
@@ -345,6 +388,7 @@ export function InformesPage() {
                         <tr style={{ borderBottom: '2px solid #f1f5f9', color: '#64748b' }}>
                           <th style={{ padding: '10px 12px' }}>Código</th>
                           <th style={{ padding: '10px 12px' }}>Cupón</th>
+                          <th style={{ padding: '10px 12px' }}>Pers.</th>
                           <th style={{ padding: '10px 12px' }}>Vendedor</th>
                           <th style={{ padding: '10px 12px' }}>Fecha Emisión</th>
                           <th style={{ padding: '10px 12px' }}>Titular</th>
@@ -354,7 +398,7 @@ export function InformesPage() {
                       <tbody>
                         {filteredIssued.length === 0 ? (
                           <tr>
-                            <td colSpan={6} style={{ textAlign: 'center', padding: 24, color: '#94a3b8' }}>
+                            <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: '#94a3b8' }}>
                               No hay registros de emisión encontrados.
                             </td>
                           </tr>
@@ -363,6 +407,7 @@ export function InformesPage() {
                             <tr key={item.id} style={{ borderBottom: '1px solid #f8fafc' }}>
                               <td style={{ padding: '10px 12px' }}><code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 4, fontWeight: 700 }}>{item.code}</code></td>
                               <td style={{ padding: '10px 12px' }}><strong>{item.couponName}</strong></td>
+                              <td style={{ padding: '10px 12px', fontWeight: 800, color: '#1e3a8a' }}>{typeof item.quantity === 'number' && item.quantity > 0 ? item.quantity : 1}</td>
                               <td style={{ padding: '10px 12px' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                   {item.sellerAvatar ? <img src={item.sellerAvatar} alt="" style={{ width: 22, height: 22, borderRadius: '50%' }} /> : null}
@@ -501,6 +546,7 @@ export function InformesPage() {
                           <th style={{ padding: '10px 12px' }}>Hora</th>
                           <th style={{ padding: '10px 12px' }}>Código QR</th>
                           <th style={{ padding: '10px 12px' }}>Cupón</th>
+                          <th style={{ padding: '10px 12px' }}>Pers.</th>
                           <th style={{ padding: '10px 12px' }}>Operador</th>
                           <th style={{ padding: '10px 12px' }}>Resultado</th>
                         </tr>
@@ -511,6 +557,7 @@ export function InformesPage() {
                             <td style={{ padding: '10px 12px', color: '#64748b', fontSize: 12 }}>{t.redeemedAt ? new Date(t.redeemedAt).toLocaleTimeString('es-AR') : '-'}</td>
                             <td style={{ padding: '10px 12px' }}><code>{t.code}</code></td>
                             <td style={{ padding: '10px 12px' }}><strong>{t.couponName}</strong></td>
+                            <td style={{ padding: '10px 12px', fontWeight: 800, color: '#1e3a8a' }}>{typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1}</td>
                             <td style={{ padding: '10px 12px' }}>{t.redeemerName}</td>
                             <td style={{ padding: '10px 12px' }}><span className="pill pill-ok">VALIDADO OK</span></td>
                           </tr>
@@ -521,35 +568,187 @@ export function InformesPage() {
                 </div>
               )}
 
-              {/* 5. Vista AFORO */}
+              {/* 5. Vista AFORO DETALLADO POR EVENTO, CUPÓN Y VENDEDOR */}
               {selectedReport === 'AFORO' && (
-                <div style={{ padding: 18 }}>
-                  <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20, maxWidth: 600, margin: '0 auto' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                      <div>
-                        <strong style={{ fontSize: 18, color: '#0f172a' }}>Ocupación en Vivo</strong>
-                        <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: 12 }}>{activeVenue?.name || 'Salón Principal'}</p>
-                      </div>
-                      <b style={{ fontSize: 28, color: occupancyPercent > 85 ? '#dc2626' : '#2563eb' }}>{occupancyPercent}%</b>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div style={{ width: '100%', height: 16, background: '#f1f5f9', borderRadius: 8, overflow: 'hidden', margin: '14px 0' }}>
-                      <div
-                        style={{
-                          width: `${occupancyPercent}%`,
-                          height: '100%',
-                          background: occupancyPercent > 85 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #1d4ed8)',
-                          borderRadius: 8,
-                          transition: 'width 0.4s ease'
-                        }}
+                <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  {/* Selector de Evento / Noche */}
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                      <label style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>
+                        📅 Noche del Evento:
+                      </label>
+                      <input
+                        type="date"
+                        value={aforoDate}
+                        onChange={(e) => setAforoDate(e.target.value)}
+                        style={{ height: 38, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontWeight: 700, fontSize: 13 }}
                       />
+                      {venueEvents.length > 0 && (
+                        <select
+                          value={aforoDate}
+                          onChange={(e) => setAforoDate(e.target.value)}
+                          style={{ height: 38, padding: '0 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, maxWidth: 230 }}
+                        >
+                          <option value={aforoDate}>Elegir evento guardado...</option>
+                          {venueEvents.slice(0, 12).map((ev) => {
+                            const evDate = String(ev.date || '').split('T')[0]
+                            return (
+                              <option key={ev.id} value={evDate}>
+                                {evDate} · {ev.name}
+                              </option>
+                            )
+                          })}
+                        </select>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>
+                      🌙 Jornada nocturna: 23:59 hs a 06:00 AM del día siguiente
+                    </span>
+                  </div>
+
+                  {/* Tarjetas KPI de Aforo */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
+                    <div style={{ background: 'linear-gradient(135deg, #065f46, #047857)', color: '#fff', borderRadius: 16, padding: 18 }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 800, opacity: 0.9, letterSpacing: '0.04em' }}>TOTAL PERSONAS INGRESADAS</span>
+                      <div style={{ fontSize: 34, fontWeight: 900, marginTop: 4 }}>{aforoReport.totalPersonsRedeemed}</div>
+                      <small style={{ fontSize: 12, opacity: 0.85 }}>en {aforoReport.totalQrsRedeemed} QRs canjeados</small>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: '#64748b', fontWeight: 600 }}>
-                      <span>Ingresos Actuales: <b style={{ color: '#0f172a' }}>{currentOccupancy}</b></span>
-                      <span>Capacidad Total: <b style={{ color: '#0f172a' }}>{maxCapacity}</b></span>
+                    <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', borderRadius: 16, padding: 18 }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 800 }}>TOTAL INVITADOS (EMITIDOS)</span>
+                      <div style={{ fontSize: 30, fontWeight: 900, marginTop: 4 }}>{aforoReport.totalPersonsIssued}</div>
+                      <small style={{ fontSize: 12, color: '#475569' }}>en {aforoReport.totalQrsIssued} QRs emitidos</small>
                     </div>
+
+                    <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 18 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 11.5, fontWeight: 800, color: '#64748b' }}>OCUPACIÓN ({occupancyPercent}%)</span>
+                        <input
+                          type="number"
+                          min={10}
+                          value={maxCapacity}
+                          onChange={(e) => setMaxCapacity(Math.max(10, Number(e.target.value) || 100))}
+                          title="Capacidad máxima del local"
+                          style={{ width: 78, height: 28, padding: '0 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, fontWeight: 700, textAlign: 'right' }}
+                        />
+                      </div>
+                      <div style={{ width: '100%', height: 12, background: '#f1f5f9', borderRadius: 8, overflow: 'hidden', margin: '12px 0 8px' }}>
+                        <div
+                          style={{
+                            width: `${occupancyPercent}%`,
+                            height: '100%',
+                            background: occupancyPercent > 85 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #1d4ed8)',
+                            borderRadius: 8,
+                          }}
+                        />
+                      </div>
+                      <small style={{ fontSize: 12, color: '#64748b' }}>Capacidad máx: {maxCapacity} personas</small>
+                    </div>
+                  </div>
+
+                  {/* Bloque 1: Desglose por Tipo de Cupón */}
+                  <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, overflow: 'hidden' }}>
+                    <div style={{ padding: '12px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                      <strong style={{ fontSize: 14, color: '#0f172a' }}>🎟️ Desglose por Tipo de Cupón</strong>
+                    </div>
+                    <div style={{ overflowX: 'auto' }}>
+                      <table className="doors-report-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+                        <thead>
+                          <tr style={{ borderBottom: '2px solid #f1f5f9', color: '#64748b' }}>
+                            <th style={{ padding: '10px 14px' }}>Tipo de Cupón</th>
+                            <th style={{ padding: '10px 14px', textAlign: 'center' }}>QRs Emitidos</th>
+                            <th style={{ padding: '10px 14px', textAlign: 'center' }}>QRs Canjeados</th>
+                            <th style={{ padding: '10px 14px', textAlign: 'center' }}>Pers. Emitidas</th>
+                            <th style={{ padding: '10px 14px', textAlign: 'center', color: '#047857' }}>Pers. Ingresadas</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {aforoReport.byCoupon.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} style={{ padding: 20, textAlign: 'center', color: '#94a3b8' }}>
+                                No hay movimientos registrados para esta fecha.
+                              </td>
+                            </tr>
+                          ) : (
+                            aforoReport.byCoupon.map((c) => (
+                              <tr key={c.couponId} style={{ borderBottom: '1px solid #f8fafc' }}>
+                                <td style={{ padding: '10px 14px', fontWeight: 800, color: '#0f172a' }}>{c.couponName}</td>
+                                <td style={{ padding: '10px 14px', textAlign: 'center' }}>{c.qrsIssued}</td>
+                                <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: 700 }}>{c.qrsRedeemed}</td>
+                                <td style={{ padding: '10px 14px', textAlign: 'center' }}>{c.personsIssued}</td>
+                                <td style={{ padding: '10px 14px', textAlign: 'center', fontWeight: 900, color: '#047857', fontSize: 15 }}>
+                                  {c.personsRedeemed}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Bloque 2: Detalle por Cada Vendedor */}
+                  <div>
+                    <h3 style={{ fontSize: 15, color: '#0f172a', fontWeight: 800, margin: '4px 0 12px' }}>
+                      👤 Detalle de Aforo por Vendedor ({aforoReport.bySeller.length})
+                    </h3>
+                    {aforoReport.bySeller.length === 0 ? (
+                      <div style={{ padding: 24, textAlign: 'center', background: '#f8fafc', borderRadius: 14, color: '#94a3b8', fontSize: 13 }}>
+                        Ningún vendedor registró emisiones para la noche del {aforoReport.targetDate}.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        {aforoReport.bySeller.map((seller) => (
+                          <div key={seller.sellerId} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, overflow: 'hidden' }}>
+                            <div style={{ padding: '12px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                {seller.sellerAvatar ? (
+                                  <img src={seller.sellerAvatar} alt="" style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover' }} />
+                                ) : (
+                                  <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#1e3a8a', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 13 }}>
+                                    {seller.sellerName.charAt(0).toUpperCase()}
+                                  </div>
+                                )}
+                                <div>
+                                  <strong style={{ fontSize: 15, color: '#0f172a', display: 'block' }}>{seller.sellerName}</strong>
+                                  <small style={{ fontSize: 12, color: '#64748b' }}>
+                                    QRs: {seller.qrsRedeemed} canjeados de {seller.qrsIssued} emitidos · {seller.personsIssued} pers. invitadas
+                                  </small>
+                                </div>
+                              </div>
+                              <div style={{ background: '#dcfce7', color: '#166534', padding: '6px 14px', borderRadius: 999, fontWeight: 900, fontSize: 14 }}>
+                                👥 {seller.personsRedeemed} personas ingresaron
+                              </div>
+                            </div>
+
+                            <div style={{ overflowX: 'auto' }}>
+                              <table className="doors-report-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 12.5 }}>
+                                <thead>
+                                  <tr style={{ borderBottom: '1px solid #f1f5f9', color: '#64748b' }}>
+                                    <th style={{ padding: '8px 14px' }}>Cupón emitido</th>
+                                    <th style={{ padding: '8px 14px', textAlign: 'center' }}>QRs Emitidos</th>
+                                    <th style={{ padding: '8px 14px', textAlign: 'center' }}>QRs Canjeados</th>
+                                    <th style={{ padding: '8px 14px', textAlign: 'center' }}>Pers. Emitidas</th>
+                                    <th style={{ padding: '8px 14px', textAlign: 'center', color: '#047857' }}>Pers. Ingresadas</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {seller.coupons.map((c) => (
+                                    <tr key={c.couponId} style={{ borderBottom: '1px solid #f8fafc' }}>
+                                      <td style={{ padding: '8px 14px', fontWeight: 700, color: '#1e293b' }}>{c.couponName}</td>
+                                      <td style={{ padding: '8px 14px', textAlign: 'center' }}>{c.qrsIssued}</td>
+                                      <td style={{ padding: '8px 14px', textAlign: 'center', fontWeight: 700 }}>{c.qrsRedeemed}</td>
+                                      <td style={{ padding: '8px 14px', textAlign: 'center' }}>{c.personsIssued}</td>
+                                      <td style={{ padding: '8px 14px', textAlign: 'center', fontWeight: 800, color: '#047857' }}>{c.personsRedeemed}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
