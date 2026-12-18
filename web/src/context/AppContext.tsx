@@ -414,35 +414,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
           )
         } else if (myVenueId) {
-          // Usuario de un local específico: solo lee su local y los usuarios de SU local vía onSnapshot
+          // Usuario de un local específico: si es vendedor puro solo escucha su propio perfil (1 doc);
+          // encargados, supervisores y canjeadores escuchan los usuarios de SU local.
           setData((prev) => ({
             ...prev,
             session: { userId: currentUserObj.id },
           }))
 
-          unsubscribeUsers = onSnapshot(
-            query(collection(db, 'users'), where('venueId', '==', myVenueId)),
-            (snap) => {
-              const liveUsers = snap.docs.map((item) => asUser(item.id, item.data()))
-              const userMap = new Map<string, User>()
-              for (const rawUser of liveUsers) {
-                const key = rawUser.email ? rawUser.email.toLowerCase() : rawUser.id
-                if (!userMap.has(key)) userMap.set(key, rawUser)
+          const isPureSellerUser =
+            currentUserObj.role === 'vendedor' &&
+            !(currentUserObj.roles || []).some(
+              (r) => r === 'admin' || r === 'organizador' || r === 'supervisor' || r === 'canjeador'
+            )
+
+          if (isPureSellerUser) {
+            unsubscribeUsers = onSnapshot(
+              userDocRef,
+              (docSnap) => {
+                if (docSnap.exists()) {
+                  const updatedMe = asUser(docSnap.id, docSnap.data())
+                  localStorage.setItem('qr-pass-line.cached-user', JSON.stringify(updatedMe))
+                  setData((prev) => ({ ...prev, users: [updatedMe] }))
+                }
+              },
+              (err) => {
+                console.warn('Aviso sincronización de perfil de vendedor:', err)
               }
-              if (!userMap.has(currentUserObj.email.toLowerCase())) {
-                userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
+            )
+          } else {
+            unsubscribeUsers = onSnapshot(
+              query(collection(db, 'users'), where('venueId', '==', myVenueId)),
+              (snap) => {
+                const liveUsers = snap.docs.map((item) => asUser(item.id, item.data()))
+                const userMap = new Map<string, User>()
+                for (const rawUser of liveUsers) {
+                  const key = rawUser.email ? rawUser.email.toLowerCase() : rawUser.id
+                  if (!userMap.has(key)) userMap.set(key, rawUser)
+                }
+                if (!userMap.has(currentUserObj.email.toLowerCase())) {
+                  userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
+                }
+                const updatedUsers = Array.from(userMap.values())
+                const updatedCurrentUser = updatedUsers.find((u) => u.id === firebaseUser.uid)
+                if (updatedCurrentUser) {
+                  localStorage.setItem('qr-pass-line.cached-user', JSON.stringify(updatedCurrentUser))
+                }
+                setData((prev) => ({ ...prev, users: updatedUsers }))
+              },
+              (err) => {
+                console.warn('Aviso sincronización de usuarios del local:', err)
               }
-              const updatedUsers = Array.from(userMap.values())
-              const updatedCurrentUser = updatedUsers.find((u) => u.id === firebaseUser.uid)
-              if (updatedCurrentUser) {
-                localStorage.setItem('qr-pass-line.cached-user', JSON.stringify(updatedCurrentUser))
-              }
-              setData((prev) => ({ ...prev, users: updatedUsers }))
-            },
-            (err) => {
-              console.warn('Aviso sincronización de usuarios del local:', err)
-            }
-          )
+            )
+          }
 
           unsubscribeVenues = onSnapshot(
             doc(db, 'venues', myVenueId),
@@ -608,9 +631,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     recentCutoff.setDate(recentCutoff.getDate() - 14)
     const recentCutoffIso = recentCutoff.toISOString()
 
+    const isPureSeller = !hasManagerAccess && !hasRedeemerAccess
+
     const eventsQuery = query(collection(db, 'events'), where('venueId', '==', targetVenueId))
     const qrQuery = query(collection(db, 'qrCatalog'), where('venueId', '==', targetVenueId))
-    const limitationsQuery = query(collection(db, 'limitations'), where('venueId', '==', targetVenueId))
+    const limitationsQuery = isPureSeller
+      ? query(collection(db, 'limitations'), where('venueId', '==', targetVenueId), where('personId', '==', currentUser.id))
+      : query(collection(db, 'limitations'), where('venueId', '==', targetVenueId))
 
     const mergeTicketsIntoState = (incomingTickets: Ticket[]) => {
       setData((prev) => {
@@ -695,10 +722,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         )
       )
     } else {
+      // Vendedor puro: solo sus propios tickets de los últimos 7 días (redondeado a 00:00 para reutilizar caché)
+      const sellerCutoff = new Date()
+      sellerCutoff.setHours(0, 0, 0, 0)
+      sellerCutoff.setDate(sellerCutoff.getDate() - 7)
+      const sellerCutoffIso = sellerCutoff.toISOString()
+
       const sellerTicketsQuery = query(
         collection(db, 'tickets'),
         where('issuedBy', '==', currentUser.id),
-        where('venueId', '==', targetVenueId)
+        where('venueId', '==', targetVenueId),
+        where('issuedAt', '>=', sellerCutoffIso)
       )
       unsubTicketsList.push(
         onSnapshot(
