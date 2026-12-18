@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useApp, isEntityForVenue } from '../context/AppContext'
 import { StaffHeader } from '../components/StaffHeader'
 import { UserAvatar } from '../components/UserAvatar'
-import { isLimitationExpired } from '../lib/dateUtils'
+import { isLimitationExpired, getLimitationUsage } from '../lib/dateUtils'
 
 type Seller = {
   id: string
@@ -14,7 +14,7 @@ type Seller = {
 }
 
 export function SellersPage() {
-  const { users, limitations, addMember, updateUserRole, currentUser, activeVenue, venues } = useApp()
+  const { users, limitations, tickets, events, qrCatalog, addMember, updateUserRole, currentUser, activeVenue, venues } = useApp()
   const navigate = useNavigate()
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -169,7 +169,16 @@ export function SellersPage() {
               <div className="seller-grid doors-seller-grid">
                 {sellers.map((seller) => {
                   const sellerLimits = limitations.filter((l) => l.personId === seller.id && !isLimitationExpired(l))
-                  const totalQuota = sellerLimits.reduce((acc, curr) => acc + (Number(curr.quantity) || 0), 0)
+                  const { totalAssigned, totalAvailable } = sellerLimits.reduce(
+                    (acc, curr) => {
+                      const usage = getLimitationUsage(curr, tickets, events, qrCatalog)
+                      return {
+                        totalAssigned: acc.totalAssigned + usage.totalQuota,
+                        totalAvailable: acc.totalAvailable + usage.available,
+                      }
+                    },
+                    { totalAssigned: 0, totalAvailable: 0 }
+                  )
 
                   return (
                     <article className="seller-card doors-seller-card" key={seller.id}>
@@ -207,13 +216,13 @@ export function SellersPage() {
                           className="doors-quota-btn"
                           aria-label={`Cupos de ${seller.name}`}
                           onClick={() => navigate(`/vendedores/${seller.id}/limitaciones`)}
-                          title={`Total cupos asignados: ${totalQuota}`}
+                          title={`Disponibles: ${totalAvailable} / Asignados: ${totalAssigned}`}
                         >
                           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1e3a8a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                             <circle cx="12" cy="7" r="4" />
                             <path d="M5.5 21a8.5 8.5 0 0 1 13 0" />
                           </svg>
-                          <b>{totalQuota}</b>
+                          <b>{totalAvailable}</b>
                         </button>
 
                         {/* 3. Delete Seller button */}

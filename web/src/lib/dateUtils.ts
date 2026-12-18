@@ -1,4 +1,4 @@
-import type { ClubEvent, Ticket } from '../types'
+import type { ClubEvent, Limitation, Ticket } from '../types'
 
 export const SPANISH_DAY_NAMES = [
   'domingo',
@@ -732,8 +732,15 @@ export function isTicketForLimitation(
   events?: ClubEvent[],
   qrCatalog?: any[]
 ): boolean {
-  if (limitation.couponId && ticket.couponId && ticket.couponId !== limitation.couponId) {
-    return false
+  if (limitation.couponId) {
+    const hasItems = Array.isArray(ticket.items) && ticket.items.length > 0
+    if (hasItems) {
+      if (!ticket.items!.some((it) => it.couponId === limitation.couponId)) {
+        return false
+      }
+    } else if (ticket.couponId && ticket.couponId !== limitation.couponId) {
+      return false
+    }
   }
 
   if (!limitation.period || limitation.period === 'Ilimitado') {
@@ -742,6 +749,40 @@ export function isTicketForLimitation(
 
   const ticketDateStr = getTicketEventDate(ticket, events, qrCatalog)
   return isLimitationMatchingDate(limitation, ticketDateStr)
+}
+
+/**
+ * Calcula el cupo total asignado, la cantidad emitida y los cupos disponibles
+ * restantes para una limitación de vendedor.
+ */
+export function getLimitationUsage(
+  limitation: Limitation,
+  tickets: Ticket[],
+  events?: ClubEvent[],
+  qrCatalog: any[] = []
+): { totalQuota: number; issuedCount: number; available: number } {
+  const totalQuota = Number(limitation.quantity) || 0
+  const issuedCount = tickets
+    .filter((t) => {
+      if (t.issuedBy !== limitation.personId) return false
+      if (t.items && t.items.length > 0) {
+        return t.items.some((it) => it.couponId === limitation.couponId) && isTicketForLimitation(t, limitation, events, qrCatalog)
+      }
+      if (t.couponId !== limitation.couponId && !(qrCatalog.length === 1 && !t.couponId)) return false
+      return isTicketForLimitation(t, limitation, events, qrCatalog)
+    })
+    .reduce((sum, t) => {
+      if (t.items && t.items.length > 0) {
+        const matchedQty = t.items
+          .filter((it) => it.couponId === limitation.couponId)
+          .reduce((s, it) => s + (Number(it.quantity) || 0), 0)
+        return sum + matchedQty
+      }
+      return sum + (typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1)
+    }, 0)
+
+  const available = Math.max(0, totalQuota - issuedCount)
+  return { totalQuota, issuedCount, available }
 }
 
 export type TicketCouponBreakdownItem = {

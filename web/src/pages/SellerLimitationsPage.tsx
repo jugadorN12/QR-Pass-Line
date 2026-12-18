@@ -3,14 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useApp, isEntityForVenue } from '../context/AppContext'
 import { StaffHeader } from '../components/StaffHeader'
 import { DoorsDateRangePicker } from '../components/DoorsDateRangePicker'
-import { isLimitationExpired } from '../lib/dateUtils'
+import { isLimitationExpired, getLimitationUsage } from '../lib/dateUtils'
 
 export function SellerLimitationsPage() {
   const params = useParams()
   const personId = params.sellerId ?? params.redeemerId ?? ''
   const isRedeemer = Boolean(params.redeemerId)
   const navigate = useNavigate()
-  const { users, limitations, deleteLimitation, qrCatalog } = useApp()
+  const { users, limitations, deleteLimitation, qrCatalog, tickets, events } = useApp()
 
   const personUser = users.find((u) => u.id === personId)
   const sellerName = personUser?.name || (isRedeemer ? 'Canjeador' : 'Vendedor')
@@ -94,6 +94,7 @@ export function SellerLimitationsPage() {
               personLimitations.map((row) => {
                 const coupon = qrCatalog.find((item) => item.id === row.couponId)
                 const daysText = row.days && row.days.length ? row.days.join(' ') : 'S'
+                const usage = !isRedeemer ? getLimitationUsage(row, tickets, events, qrCatalog) : null
                 const editPath = isRedeemer
                   ? `/canjeadores/${personId}/limitaciones/${row.id}/editar`
                   : `/vendedores/${personId}/limitaciones/${row.id}/editar`
@@ -126,8 +127,15 @@ export function SellerLimitationsPage() {
                       </div>
                     </div>
 
-                    <div className="doors-limit-row-qty">
-                      <b>{row.quantity}</b>
+                    <div className="doors-limit-row-qty" title={usage ? `Disponibles: ${usage.available} / Asignados: ${usage.totalQuota} (Emitidos: ${usage.issuedCount})` : undefined}>
+                      {usage ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.15 }}>
+                          <b>{usage.available}</b>
+                          <small style={{ fontSize: 10, color: '#64748b', fontWeight: 600 }}>de {usage.totalQuota}</small>
+                        </div>
+                      ) : (
+                        <b>{row.quantity}</b>
+                      )}
                     </div>
 
                     <div className="doors-limit-row-buttons">

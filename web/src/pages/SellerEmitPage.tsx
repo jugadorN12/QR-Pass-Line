@@ -4,7 +4,7 @@ import { useApp, isEntityForVenue, isMasterAdminEmail } from '../context/AppCont
 import type { TicketItem } from '../types'
 import { DottedQrImage, drawDottedQr } from '../components/DottedQrImage'
 import { TutorialButton } from '../components/SectionTutorial'
-import { formatCouponSchedule, formatCouponTimeBadge, getCouponBaseDate, parseDMY, SPANISH_DAY_NAMES, isLimitationExpired, isTicketForLimitation } from '../lib/dateUtils'
+import { formatCouponSchedule, formatCouponTimeBadge, getCouponBaseDate, parseDMY, SPANISH_DAY_NAMES, isLimitationExpired, getLimitationUsage } from '../lib/dateUtils'
 
 export function SellerEmitPage() {
   const { currentUser, events, qrCatalog, limitations, tickets, issueTicket, couponTemplate, activeVenue, venues } = useApp()
@@ -120,26 +120,7 @@ export function SellerEmitPage() {
     if (activeUserLimitations.length > 0) {
       return activeUserLimitations.map((lim) => {
         const catalogItem = qrCatalog.find((q) => q.id === lim.couponId)
-        // Solo contabilizar los tickets emitidos correspondientes a esta fecha/evento de la limitación
-        const issuedCount = tickets
-          .filter((t) => {
-            if (t.issuedBy !== currentUser?.id) return false
-            if (t.items && t.items.length > 0) {
-              return t.items.some((it) => it.couponId === lim.couponId) && isTicketForLimitation(t, lim, events, qrCatalog)
-            }
-            if (t.couponId !== lim.couponId && !(qrCatalog.length === 1 && !t.couponId)) return false
-            return isTicketForLimitation(t, lim, events, qrCatalog)
-          })
-          .reduce((sum, t) => {
-            if (t.items && t.items.length > 0) {
-              const matched = t.items.find((it) => it.couponId === lim.couponId)
-              return sum + (matched ? matched.quantity : 0)
-            }
-            return sum + (typeof t.quantity === 'number' && t.quantity > 0 ? t.quantity : 1)
-          }, 0)
-
-        const totalQuota = Number(lim.quantity) || 0
-        const available = Math.max(0, totalQuota - issuedCount)
+        const { totalQuota, issuedCount, available } = getLimitationUsage(lim, tickets, events, qrCatalog)
         const couponDays = (catalogItem?.days && catalogItem.days.length > 0) ? catalogItem.days : lim.days
         const couponSchedule = formatCouponSchedule(activeEvent, {
           ...catalogItem,
