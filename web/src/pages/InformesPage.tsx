@@ -18,7 +18,7 @@ function getDefaultNightDate(): string {
 }
 
 export function InformesPage() {
-  const { tickets, users, qrCatalog, limitations, events, venues, currentUser, activeVenue } = useApp()
+  const { tickets, users, qrCatalog, limitations, events, venues, currentUser, activeVenue, loadTicketsForEventDate } = useApp()
   const [selectedReport, setSelectedReport] = useState<ReportType>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [dateFilter, setDateFilter] = useState<string>('')
@@ -26,6 +26,12 @@ export function InformesPage() {
   const [maxCapacity, setMaxCapacity] = useState<number>(1200)
 
   const targetVenueId = activeVenue?.id || currentUser?.venueId
+
+  useEffect(() => {
+    if (aforoDate) {
+      void loadTicketsForEventDate(aforoDate)
+    }
+  }, [aforoDate, loadTicketsForEventDate])
 
   const vb = activeVenue?.visibleButtons
   const showLec = vb?.informesLec ?? true

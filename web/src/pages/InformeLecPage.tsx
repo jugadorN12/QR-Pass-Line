@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useApp, isEntityForVenue } from '../context/AppContext'
 import { StaffHeader } from '../components/StaffHeader'
@@ -12,7 +12,7 @@ import {
 } from '../lib/dateUtils'
 
 export function InformeLecPage() {
-  const { tickets, events, users, qrCatalog, limitations, currentUser, activeVenue, venues } = useApp()
+  const { tickets, events, users, qrCatalog, limitations, currentUser, activeVenue, venues, loadTicketsForEventDate } = useApp()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialDate = searchParams.get('dia') || getTodayDateString()
   const initialVer = searchParams.get('ver')?.toLowerCase() === 'no' ? 'no' : 'si'
@@ -48,6 +48,12 @@ export function InformeLecPage() {
   }
 
   const targetVenueId = activeVenue?.id || currentUser?.venueId
+
+  useEffect(() => {
+    if (selectedDate) {
+      void loadTicketsForEventDate(selectedDate)
+    }
+  }, [selectedDate, loadTicketsForEventDate])
 
   const venueTickets = useMemo(() => {
     if (currentUser?.role === 'admin' && !currentUser.venueId && !targetVenueId) return tickets
@@ -533,45 +539,45 @@ export function InformeLecPage() {
                   const sellerEmittedPers = items.reduce((s, it) => s + it.emitted, 0)
                   const sellerEmittedQrs = items.reduce((s, it) => s + it.emittedQrs, 0)
                   return (
-                  <div className="doors-group-panel" key={sellerName}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                      <h3 className="doors-group-title" style={{ margin: 0 }}>{sellerName}</h3>
-                      <span style={{ background: '#dcfce7', color: '#166534', padding: '4px 12px', borderRadius: 999, fontSize: 12.5, fontWeight: 800 }}>
-                        👥 {sellerRedeemedPers} pers. ingresaron ({sellerRedeemedQrs} QRs)
-                      </span>
-                    </div>
-                    <table className="doors-data-table">
-                      <thead>
-                        <tr>
-                          <th>Cupón</th>
-                          <th style={{ textAlign: 'center' }}>L</th>
-                          <th style={{ textAlign: 'center' }}>E (Pers / QR)</th>
-                          <th style={{ textAlign: 'center' }}>C (Pers / QR)</th>
-                          <th style={{ textAlign: 'center' }}>N/cargados</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {items.map((item) => (
-                          <tr key={item.id}>
-                            <td>{item.couponName}</td>
-                            <td style={{ textAlign: 'center' }}>{item.limit}</td>
-                            <td style={{ textAlign: 'center' }}><strong>{item.emitted}</strong> <small style={{ color: '#64748b' }}>({item.emittedQrs} QR)</small></td>
-                            <td style={{ textAlign: 'center' }}><strong style={{ color: '#047857' }}>{item.redeemed}</strong> <small style={{ color: '#64748b' }}>({item.redeemedQrs} QR)</small></td>
-                            <td style={{ textAlign: 'center' }}>{item.notLoaded}</td>
+                    <div className="doors-group-panel" key={sellerName}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                        <h3 className="doors-group-title" style={{ margin: 0 }}>{sellerName}</h3>
+                        <span style={{ background: '#dcfce7', color: '#166534', padding: '4px 12px', borderRadius: 999, fontSize: 12.5, fontWeight: 800 }}>
+                          👥 {sellerRedeemedPers} pers. ingresaron ({sellerRedeemedQrs} QRs)
+                        </span>
+                      </div>
+                      <table className="doors-data-table">
+                        <thead>
+                          <tr>
+                            <th>Cupón</th>
+                            <th style={{ textAlign: 'center' }}>L</th>
+                            <th style={{ textAlign: 'center' }}>E (Pers / QR)</th>
+                            <th style={{ textAlign: 'center' }}>C (Pers / QR)</th>
+                            <th style={{ textAlign: 'center' }}>N/cargados</th>
                           </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td><strong>Total {sellerName}</strong></td>
-                          <td style={{ textAlign: 'center' }}><strong>{items.reduce((s, it) => s + it.limit, 0)}</strong></td>
-                          <td style={{ textAlign: 'center' }}><strong>{sellerEmittedPers}</strong> <small>({sellerEmittedQrs} QR)</small></td>
-                          <td style={{ textAlign: 'center', color: '#047857' }}><strong>{sellerRedeemedPers}</strong> <small>({sellerRedeemedQrs} QR)</small></td>
-                          <td style={{ textAlign: 'center' }}><strong>{items.reduce((s, it) => s + it.notLoaded, 0)}</strong></td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {items.map((item) => (
+                            <tr key={item.id}>
+                              <td>{item.couponName}</td>
+                              <td style={{ textAlign: 'center' }}>{item.limit}</td>
+                              <td style={{ textAlign: 'center' }}><strong>{item.emitted}</strong> <small style={{ color: '#64748b' }}>({item.emittedQrs} QR)</small></td>
+                              <td style={{ textAlign: 'center' }}><strong style={{ color: '#047857' }}>{item.redeemed}</strong> <small style={{ color: '#64748b' }}>({item.redeemedQrs} QR)</small></td>
+                              <td style={{ textAlign: 'center' }}>{item.notLoaded}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr>
+                            <td><strong>Total {sellerName}</strong></td>
+                            <td style={{ textAlign: 'center' }}><strong>{items.reduce((s, it) => s + it.limit, 0)}</strong></td>
+                            <td style={{ textAlign: 'center' }}><strong>{sellerEmittedPers}</strong> <small>({sellerEmittedQrs} QR)</small></td>
+                            <td style={{ textAlign: 'center', color: '#047857' }}><strong>{sellerRedeemedPers}</strong> <small>({sellerRedeemedQrs} QR)</small></td>
+                            <td style={{ textAlign: 'center' }}><strong>{items.reduce((s, it) => s + it.notLoaded, 0)}</strong></td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
                   )
                 })
               )}

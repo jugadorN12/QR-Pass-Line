@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -22,6 +23,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -32,7 +34,7 @@ import {
 import { auth, db, secondaryAuth } from '../lib/firebase'
 import { ticketCode } from '../lib/ids'
 import { defaultQrCatalog } from '../lib/qrCatalog'
-import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate } from '../lib/dateUtils'
+import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate, getActiveNightDates } from '../lib/dateUtils'
 
 import type { AppData, ClubEvent, CouponTemplateConfig, EventStatus, Limitation, QrCatalogItem, Role, Ticket, TicketItem, TicketKind, User, Venue } from '../types'
 import { defaultCouponTemplate, defaultVenueVisibleButtons, isVenueEnabled } from '../types'
@@ -79,6 +81,7 @@ type AppContextValue = AppData & {
   }>
   saveCouponTemplate: (config: CouponTemplateConfig) => Promise<void>
   updateUserAvatar: (userId: string, avatarUrl: string) => Promise<void>
+  loadTicketsForEventDate: (eventDate: string) => Promise<void>
 }
 
 const AppContext = createContext<AppContextValue | null>(null)
@@ -162,6 +165,7 @@ export function isEntityForVenue(
 export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(emptyData)
   const [loading, setLoading] = useState(true)
+  const loadedEventDatesRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     let unsubscribeUsers: (() => void) | null = null
@@ -544,6 +548,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return null
   }, [currentUser, data.venues, isMasterAdmin, adminSelectedVenueId])
 
+  const activeNightDates = useMemo(() => getActiveNightDates(data.events), [data.events])
+  const activeNightDatesKey = activeNightDates.join(',')
+
   // Sincronización aislada por local activo (100% independiente entre clientes y escalable a 20+ locales)
   useEffect(() => {
     if (!currentUser) return
@@ -593,21 +600,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       currentUser.role === 'canjeador' ||
       Boolean(currentUser.roles?.includes('canjeador'))
 
-    const hasGlobalTicketAccess = hasManagerAccess || hasRedeemerAccess
+    const nightDates = activeNightDatesKey ? activeNightDatesKey.split(',') : getActiveNightDates([])
 
-    // Redondear al inicio del día para que la consulta sea estable todo el día
-    // y Firestore reutilice el caché local en disco en lugar de re-descargar en cada recarga.
+    // Encargados/Admin: ventana de 14 días por issuedAt (redondeada a 00:00) + todos los tickets del evento activo
     const recentCutoff = new Date()
     recentCutoff.setHours(0, 0, 0, 0)
-    recentCutoff.setDate(recentCutoff.getDate() - (hasManagerAccess ? 14 : 3))
+    recentCutoff.setDate(recentCutoff.getDate() - 14)
     const recentCutoffIso = recentCutoff.toISOString()
 
     const eventsQuery = query(collection(db, 'events'), where('venueId', '==', targetVenueId))
     const qrQuery = query(collection(db, 'qrCatalog'), where('venueId', '==', targetVenueId))
     const limitationsQuery = query(collection(db, 'limitations'), where('venueId', '==', targetVenueId))
-    const ticketsQuery = hasGlobalTicketAccess
-      ? query(collection(db, 'tickets'), where('venueId', '==', targetVenueId), where('issuedAt', '>=', recentCutoffIso))
-      : query(collection(db, 'tickets'), where('issuedBy', '==', currentUser.id), where('venueId', '==', targetVenueId))
+
+    const mergeTicketsIntoState = (incomingTickets: Ticket[]) => {
+      setData((prev) => {
+        const mergedMap = new Map<string, Ticket>()
+        for (const t of prev.tickets) {
+          if (t.venueId === targetVenueId) mergedMap.set(t.id, t)
+        }
+        for (const t of incomingTickets) {
+          mergedMap.set(t.id, t)
+        }
+        return { ...prev, tickets: Array.from(mergedMap.values()) }
+      })
+    }
 
     const unsubEvents = onSnapshot(
       eventsQuery,
@@ -639,26 +655,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
       (err) => console.warn('Aviso sincronización de limitaciones del local:', err)
     )
 
-    const unsubTickets = onSnapshot(
-      ticketsQuery,
-      (snap) => {
-        const liveTickets = snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))
-        setData((prev) => {
-          const liveIds = new Set(liveTickets.map((t) => t.id))
-          const extraTickets = prev.tickets.filter((t) => !liveIds.has(t.id) && t.venueId === targetVenueId)
-          return { ...prev, tickets: [...liveTickets, ...extraTickets] }
-        })
-      },
-      (err) => console.warn('Aviso sincronización de tickets del local:', err)
-    )
+    const unsubTicketsList: Array<() => void> = []
+
+    if (hasManagerAccess) {
+      const recentTicketsQuery = query(
+        collection(db, 'tickets'),
+        where('venueId', '==', targetVenueId),
+        where('issuedAt', '>=', recentCutoffIso)
+      )
+      const activeNightTicketsQuery = query(
+        collection(db, 'tickets'),
+        where('venueId', '==', targetVenueId),
+        where('eventDate', 'in', nightDates)
+      )
+      unsubTicketsList.push(
+        onSnapshot(
+          recentTicketsQuery,
+          (snap) => mergeTicketsIntoState(snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))),
+          (err) => console.warn('Aviso sincronización de tickets recientes:', err)
+        ),
+        onSnapshot(
+          activeNightTicketsQuery,
+          (snap) => mergeTicketsIntoState(snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))),
+          (err) => console.warn('Aviso sincronización de tickets del evento activo:', err)
+        )
+      )
+    } else if (hasRedeemerAccess) {
+      // Canjeador puro: carga TODOS los tickets del evento activo de esta noche, sin importar cuándo se emitieron
+      const activeNightTicketsQuery = query(
+        collection(db, 'tickets'),
+        where('venueId', '==', targetVenueId),
+        where('eventDate', 'in', nightDates)
+      )
+      unsubTicketsList.push(
+        onSnapshot(
+          activeNightTicketsQuery,
+          (snap) => mergeTicketsIntoState(snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))),
+          (err) => console.warn('Aviso sincronización de tickets en puerta:', err)
+        )
+      )
+    } else {
+      const sellerTicketsQuery = query(
+        collection(db, 'tickets'),
+        where('issuedBy', '==', currentUser.id),
+        where('venueId', '==', targetVenueId)
+      )
+      unsubTicketsList.push(
+        onSnapshot(
+          sellerTicketsQuery,
+          (snap) => mergeTicketsIntoState(snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))),
+          (err) => console.warn('Aviso sincronización de tickets del vendedor:', err)
+        )
+      )
+    }
 
     return () => {
       unsubEvents()
       unsubQr()
       unsubLim()
-      unsubTickets()
+      unsubTicketsList.forEach((unsub) => unsub())
     }
-  }, [currentUser?.id, currentUser?.role, currentUser?.venueId, isMasterAdmin, activeVenue?.id])
+  }, [currentUser?.id, currentUser?.role, currentUser?.venueId, isMasterAdmin, activeVenue?.id, activeNightDatesKey])
 
   // Resolved coupon template (venue specific or global fallback)
   const resolvedCouponTemplate = useMemo(() => {
@@ -1072,24 +1129,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const normalizedCode = code.trim().toUpperCase()
       let ticket = data.tickets.find((t) => (t.code || '').trim().toUpperCase() === normalizedCode)
 
-      // If not yet present in memory, try a direct query
+      // If not yet present in memory, try a direct 1-doc lookup by code
+      let lookupError = false
       if (!ticket) {
         try {
           const lookupVenueId = !isMasterAdmin ? (currentUser?.venueId || '') : ''
           const q = lookupVenueId
-            ? query(collection(db, 'tickets'), where('code', '==', normalizedCode), where('venueId', '==', lookupVenueId))
-            : query(collection(db, 'tickets'), where('code', '==', normalizedCode))
+            ? query(collection(db, 'tickets'), where('code', '==', normalizedCode), where('venueId', '==', lookupVenueId), limit(1))
+            : query(collection(db, 'tickets'), where('code', '==', normalizedCode), limit(1))
           const snap = await getDocs(q)
           if (!snap.empty) {
             const d = snap.docs[0]
             ticket = { id: d.id, ...(d.data() as any) } as Ticket
           }
         } catch (e) {
+          lookupError = true
           console.error('Error in live ticket lookup:', e)
         }
       }
 
       if (!ticket) {
+        if (lookupError || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+          return {
+            ok: false,
+            reason: 'offline',
+            message: 'No se pudo verificar, sin conexión.'
+          }
+        }
         return {
           ok: false,
           reason: 'not_found',
@@ -1116,8 +1182,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const seller = data.users.find((u) => u.id === ticket.issuedBy)
       const sellerName = ticket.sellerName || (seller ? seller.name : 'Vendedor General')
 
-      // Lookup Event & Venue & Coupon
-      const event = data.events.find((e) => e.id === ticket.eventId)
+      // Lookup Event & Venue & Coupon (usar eventDate del ticket para nunca depender de issuedAt)
+      const rawEvent = data.events.find((e) => e.id === ticket!.eventId)
+      const event: ClubEvent | undefined = ticket.eventDate
+        ? (rawEvent
+          ? { ...rawEvent, date: ticket.eventDate }
+          : ({
+              id: ticket.eventId || 'active-event',
+              name: 'Evento Activo',
+              venue: '',
+              venueId: ticket.venueId,
+              date: ticket.eventDate,
+              doorsOpen: '23:59',
+              status: 'activo',
+              notes: '',
+              createdBy: '',
+              createdAt: '',
+            } as ClubEvent))
+        : rawEvent
       const coupon = data.qrCatalog.find((q) => q.id === ticket.couponId)
       const ticketVenue = event?.venue || ''
       const baseDate = getCouponBaseDate(event, coupon)
@@ -1351,23 +1433,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const normalizedCode = code.trim().toUpperCase()
       let ticket = data.tickets.find((t) => (t.code || '').trim().toUpperCase() === normalizedCode)
 
+      let lookupError = false
       if (!ticket) {
         try {
           const lookupVenueId = !isMasterAdmin ? (currentUser?.venueId || '') : ''
           const q = lookupVenueId
-            ? query(collection(db, 'tickets'), where('code', '==', normalizedCode), where('venueId', '==', lookupVenueId))
-            : query(collection(db, 'tickets'), where('code', '==', normalizedCode))
+            ? query(collection(db, 'tickets'), where('code', '==', normalizedCode), where('venueId', '==', lookupVenueId), limit(1))
+            : query(collection(db, 'tickets'), where('code', '==', normalizedCode), limit(1))
           const snap = await getDocs(q)
           if (!snap.empty) {
             const d = snap.docs[0]
             ticket = { id: d.id, ...(d.data() as any) } as Ticket
           }
         } catch (e) {
+          lookupError = true
           console.error('Error in live ticket lookup for exception:', e)
         }
       }
 
       if (!ticket) {
+        if (lookupError || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+          return {
+            ok: false,
+            reason: 'offline',
+            message: 'No se pudo verificar, sin conexión.'
+          }
+        }
         return {
           ok: false,
           reason: 'not_found',
@@ -1820,6 +1911,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
         localStorage.setItem('qr-pass-line.coupon-template', JSON.stringify(config))
         await setDoc(doc(db, 'settings', 'couponTemplate'), config)
         setData((prev) => ({ ...prev, couponTemplate: config }))
+      }
+    },
+    async loadTicketsForEventDate(eventDate: string) {
+      const targetVenueId = activeVenue?.id || (!isMasterAdmin ? currentUser?.venueId || '' : '')
+      const cleanDate = String(eventDate || '').split('T')[0].trim()
+      if (!targetVenueId || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return
+      const cacheKey = `${targetVenueId}:${cleanDate}`
+      if (loadedEventDatesRef.current.has(cacheKey)) return
+      loadedEventDatesRef.current.add(cacheKey)
+      try {
+        const snap = await getDocs(
+          query(
+            collection(db, 'tickets'),
+            where('venueId', '==', targetVenueId),
+            where('eventDate', '==', cleanDate)
+          )
+        )
+        const fetched = snap.docs.map((item) => ({ id: item.id, ...item.data() } as Ticket))
+        if (fetched.length > 0) {
+          setData((prev) => {
+            const map = new Map<string, Ticket>()
+            for (const t of prev.tickets) map.set(t.id, t)
+            for (const t of fetched) map.set(t.id, t)
+            return { ...prev, tickets: Array.from(map.values()) }
+          })
+        }
+      } catch (err) {
+        loadedEventDatesRef.current.delete(cacheKey)
+        console.warn('Aviso al cargar tickets de fecha puntual:', err)
       }
     },
   }

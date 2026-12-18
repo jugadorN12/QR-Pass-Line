@@ -1026,3 +1026,38 @@ export function getDetailedEventAforo(
   }
 }
 
+/**
+ * Devuelve las fechas (YYYY-MM-DD) de los eventos activos en el momento actual.
+ * Un evento que comienza a las 23:59 de su fecha y termina a las 06:00 del día siguiente
+ * se considera activo desde las 08:00 de su fecha hasta las 08:00 del día posterior (margen de 2 hs).
+ */
+export function getActiveNightDates(events: ClubEvent[] = [], now: Date = new Date()): string[] {
+  const formatLocalIso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+  const activeSet = new Set<string>()
+
+  // Noche operativa base: entre 00:00 y 07:59 pertenece a la fecha de ayer; desde las 08:00 pertenece a hoy
+  const baseNight = new Date(now)
+  if (baseNight.getHours() < 8) {
+    baseNight.setDate(baseNight.getDate() - 1)
+  }
+  activeSet.add(formatLocalIso(baseNight))
+
+  const nowMs = now.getTime()
+  for (const ev of events) {
+    if (!ev?.date) continue
+    if ((ev.status as string) === 'cancelled' || (ev.status as string) === 'finished') continue
+    const clean = String(ev.date).split('T')[0].trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) continue
+    const [y, m, d] = clean.split('-').map(Number)
+    const startMs = new Date(y, m - 1, d, 8, 0, 0, 0).getTime()
+    const endMs = new Date(y, m - 1, d + 1, 8, 0, 0, 0).getTime()
+    if (nowMs >= startMs && nowMs <= endMs) {
+      activeSet.add(clean)
+    }
+  }
+
+  return Array.from(activeSet).slice(0, 10)
+}
+
