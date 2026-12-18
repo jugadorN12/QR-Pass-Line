@@ -1047,7 +1047,7 @@ export function getActiveNightDates(events: ClubEvent[] = [], now: Date = new Da
   const nowMs = now.getTime()
   for (const ev of events) {
     if (!ev?.date) continue
-    if ((ev.status as string) === 'cancelled' || (ev.status as string) === 'finished') continue
+    if (ev.status === 'cerrado') continue
     const clean = String(ev.date).split('T')[0].trim()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) continue
     const [y, m, d] = clean.split('-').map(Number)

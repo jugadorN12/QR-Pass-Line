@@ -40,74 +40,74 @@ class GateErrorBoundary extends Component<{ children: ReactNode }, { hasError: b
 
 type ScanResult =
   | {
-      ok: true
-      title: string
-      ticketId?: string
-      ticketCode?: string
-      holderName: string
-      ticketName: string
-      sellerName: string
-      venueName: string
-      quantity: string
-      numericQuantity: number
-      schedule: string
-      date: string
-      isException?: boolean
-      isMixed?: boolean
-      menLimitTime?: string
-      womenLimitTime?: string
-      menExpired?: boolean
-      womenExpired?: boolean
-      menQuantity?: number
-      womenQuantity?: number
-      itemsBreakdown?: {
-        name: string
-        quantity: number
-        expired: boolean
-        limitTime?: string
-        schedule?: string
-      }[]
-      validQuantity?: number
-      expiredQuantity?: number
-      validItemsText?: string
-      expiredItemsText?: string
-    }
-  | {
-      ok: false
-      title: string
-      reason?: string
-      message: string
-      ticketId?: string
-      ticketCode?: string
-      sellerName?: string
-      venueName?: string
-      redeemedAtFormatted?: string
-      redeemerName?: string
-      holderName?: string
-      ticketName?: string
+    ok: true
+    title: string
+    ticketId?: string
+    ticketCode?: string
+    holderName: string
+    ticketName: string
+    sellerName: string
+    venueName: string
+    quantity: string
+    numericQuantity: number
+    schedule: string
+    date: string
+    isException?: boolean
+    isMixed?: boolean
+    menLimitTime?: string
+    womenLimitTime?: string
+    menExpired?: boolean
+    womenExpired?: boolean
+    menQuantity?: number
+    womenQuantity?: number
+    itemsBreakdown?: {
+      name: string
+      quantity: number
+      expired: boolean
+      limitTime?: string
       schedule?: string
-      date?: string
-      quantity?: string
-      numericQuantity?: number
-      isMixed?: boolean
-      menExpired?: boolean
-      womenExpired?: boolean
-      menLimitTime?: string
-      womenLimitTime?: string
-      menQuantity?: number
-      womenQuantity?: number
-      itemsBreakdown?: {
-        name: string
-        quantity: number
-        expired: boolean
-        limitTime?: string
-        schedule?: string
-      }[]
-      validQuantity?: number
-      expiredQuantity?: number
-      validItemsText?: string
-      expiredItemsText?: string
-    }
+    }[]
+    validQuantity?: number
+    expiredQuantity?: number
+    validItemsText?: string
+    expiredItemsText?: string
+  }
+  | {
+    ok: false
+    title: string
+    reason?: string
+    message: string
+    ticketId?: string
+    ticketCode?: string
+    sellerName?: string
+    venueName?: string
+    redeemedAtFormatted?: string
+    redeemerName?: string
+    holderName?: string
+    ticketName?: string
+    schedule?: string
+    date?: string
+    quantity?: string
+    numericQuantity?: number
+    isMixed?: boolean
+    menExpired?: boolean
+    womenExpired?: boolean
+    menLimitTime?: string
+    womenLimitTime?: string
+    menQuantity?: number
+    womenQuantity?: number
+    itemsBreakdown?: {
+      name: string
+      quantity: number
+      expired: boolean
+      limitTime?: string
+      schedule?: string
+    }[]
+    validQuantity?: number
+    expiredQuantity?: number
+    validItemsText?: string
+    expiredItemsText?: string
+  }
 
 function GatePageContent() {
   const { currentUser, activeVenue, events, redeemTicket, redeemTicketWithException, updateTicketQuantity } = useApp()
@@ -254,7 +254,7 @@ function GatePageContent() {
       const code = parseQrPayload(trimmed) || trimmed.toUpperCase()
 
       const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('timeout_connection')), 4000)
+        setTimeout(() => reject(new Error('timeout_connection')), 8000)
       )
 
       const result: any = isCanjeador
@@ -311,17 +311,23 @@ function GatePageContent() {
           title:
             result.reason === 'partial_schedule_expired'
               ? (result.expiredItemsText
-                  ? `⚠️ VENCIDO PARA ${result.expiredItemsText.toUpperCase()}`
-                  : (result.menExpired && !result.womenExpired
-                      ? '⚠️ VENCIDO PARA CABALLEROS'
-                      : '⚠️ VENCIDO PARA DAMAS'))
+                ? `⚠️ VENCIDO PARA ${result.expiredItemsText.toUpperCase()}`
+                : (result.menExpired && !result.womenExpired
+                  ? '⚠️ VENCIDO PARA CABALLEROS'
+                  : '⚠️ VENCIDO PARA DAMAS'))
               : result.reason === 'expired_schedule' || result.reason === 'expired'
-              ? '✕ QR FUERA DE HORARIO'
-              : result.reason === 'early_schedule'
-              ? '✕ ACCESO AÚN NO INICIADO'
-              : result.reason === 'already_used' || result.reason === 'already_redeemed'
-              ? '✕ QR YA UTILIZADO'
-              : '✕ QR NO VÁLIDO',
+                ? '✕ QR FUERA DE HORARIO'
+                : result.reason === 'early_schedule'
+                  ? '✕ ACCESO AÚN NO INICIADO'
+                  : result.reason === 'already_used' || result.reason === 'already_redeemed'
+                    ? '✕ QR YA UTILIZADO'
+                    : result.reason === 'offline'
+                      ? '⚠️ SIN CONEXIÓN – REINTENTAR'
+                      : result.reason === 'venue_suspended'
+                        ? '✕ SERVICIO SUSPENDIDO'
+                        : result.reason === 'invalid_venue'
+                          ? '✕ OTRO ESTABLECIMIENTO'
+                          : '✕ QR NO VÁLIDO',
           reason: result.reason,
           message: result.message || 'El acceso no es válido para ingresar.',
           ticketId: result.ticket?.id,
@@ -454,8 +460,8 @@ function GatePageContent() {
       const targetQty = typeof scanResult.validQuantity === 'number' && scanResult.validQuantity > 0
         ? scanResult.validQuantity
         : (scanResult.menExpired && !scanResult.womenExpired
-            ? (scanResult.womenQuantity ?? 1)
-            : (scanResult.menQuantity ?? 1))
+          ? (scanResult.womenQuantity ?? 1)
+          : (scanResult.menQuantity ?? 1))
       const cleanQty = Math.max(1, Math.floor(targetQty))
       const validLabel = scanResult.validItemsText || (scanResult.menExpired && !scanResult.womenExpired ? 'Damas' : 'Caballeros')
 
