@@ -34,7 +34,7 @@ import {
 import { auth, db, secondaryAuth } from '../lib/firebase'
 import { ticketCode } from '../lib/ids'
 import { defaultQrCatalog } from '../lib/qrCatalog'
-import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate, getActiveNightDates } from '../lib/dateUtils'
+import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate, getActiveNightDates, getTicketEventDate } from '../lib/dateUtils'
 
 import type { AppData, ClubEvent, CouponTemplateConfig, EventStatus, Limitation, QrCatalogItem, Role, Ticket, TicketItem, TicketKind, User, Venue } from '../types'
 import { defaultCouponTemplate, defaultVenueVisibleButtons, isVenueEnabled } from '../types'
@@ -1319,6 +1319,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
           date: formattedDate,
           schedule,
           quantity: quantityText
+        }
+      }
+
+      // 1b. Check Active Event Date (no permitir canjear QR de sábado en domingo ni viceversa)
+      const ticketEventDateStr = ticket.eventDate
+        ? String(ticket.eventDate).split('T')[0].trim()
+        : getTicketEventDate(ticket, data.events, data.qrCatalog)
+      const currentActiveDates = getActiveNightDates(data.events)
+      if (ticketEventDateStr && currentActiveDates.length > 0 && !currentActiveDates.includes(ticketEventDateStr)) {
+        const refNightDate = currentActiveDates[0]
+        const isPastEvent = ticketEventDateStr < refNightDate
+        return {
+          ok: false,
+          reason: isPastEvent ? 'event_finished' : 'other_event',
+          message: isPastEvent
+            ? 'Evento finalizado (este QR corresponde a una fecha anterior).'
+            : 'Este QR corresponde a otro evento (fecha posterior).',
+          ticket,
+          sellerName,
+          eventName: event?.name || 'Evento',
+          venueName: ticketVenue || currentVenueName || 'Local Principal',
+          ticketName,
+          date: formattedDate,
+          schedule,
+          quantity: quantityText,
         }
       }
 
