@@ -28,7 +28,6 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore'
 import { auth, db, secondaryAuth } from '../lib/firebase'
 import { ticketCode } from '../lib/ids'
@@ -319,109 +318,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const myVenueId = currentUserObj.venueId || ''
 
         // Cargar locales y usuarios según nivel de acceso (Super Admin vs Local independiente)
-        let venues: Venue[] = []
-        let allUsers: User[] = [currentUserObj]
-
+        // Se usa directamente onSnapshot (sin getDocs previo redundante) para no duplicar lecturas
+        // y aprovechar persistentLocalCache en cada recarga.
         if (isMasterUser) {
-          const [usersSnapshot, venuesSnapshot, settingsSnapshot] = await Promise.all([
-            getDocs(collection(db, 'users')),
-            getDocs(collection(db, 'venues')),
-            getDoc(doc(db, 'settings', 'couponTemplate')).catch(() => null),
-          ])
-
-          const userMap = new Map<string, User>()
-          for (const rawUser of usersSnapshot.docs.map((item) => asUser(item.id, item.data()))) {
-            const key = rawUser.email ? rawUser.email.toLowerCase() : rawUser.id
-            if (!userMap.has(key)) {
-              userMap.set(key, rawUser)
-            } else {
-              const existing = userMap.get(key)!
-              if (rawUser.id === firebaseUser.uid || (rawUser.role !== 'pendiente' && existing.role === 'pendiente')) {
-                userMap.set(key, rawUser)
-              }
-            }
-          }
-          if (!userMap.has(currentUserObj.email.toLowerCase())) {
-            userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
-          }
-          allUsers = Array.from(userMap.values())
-
-          // Limpieza de seguridad: eliminar contraseñas provisorias en texto plano de Firestore
-          for (const docSnap of usersSnapshot.docs) {
-            const uData = docSnap.data()
-            if (uData.tempPassword || uData.mustChangePassword) {
-              updateDoc(doc(db, 'users', docSnap.id), {
-                tempPassword: '',
-                mustChangePassword: false,
-              }).catch(() => { })
-            }
-          }
-
-          venues = venuesSnapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Venue))
-
-          let couponTemplate: CouponTemplateConfig = defaultCouponTemplate
-          if (settingsSnapshot && (settingsSnapshot as any).exists && (settingsSnapshot as any).exists()) {
-            couponTemplate = { ...defaultCouponTemplate, ...(settingsSnapshot as any).data() }
-          }
-          localStorage.setItem('qr-pass-line.coupon-template', JSON.stringify(couponTemplate))
-
-          try {
-            localStorage.setItem('qr-pass-line.cached-venues', JSON.stringify(venues))
-          } catch { }
-
           setData((prev) => ({
             ...prev,
-            users: allUsers,
-            venues,
-            couponTemplate,
             session: { userId: currentUserObj.id },
           }))
-
-          // Normalización única en segundo plano para asegurar que datos antiguos sin venueId pertenezcan a Cubano
-          // y que Cubano / Joseo tengan su dirección base de Valentin Gomez 3085 (50m) si aún no tienen GPS
-          if (!didLegacyCheck && venues.length > 0) {
-            didLegacyCheck = true
-            const cubanoVenue = venues.find((v) => (v.name || '').toLowerCase().includes('cubano')) || venues[0]
-            if (cubanoVenue) {
-              void (async () => {
-                try {
-                  for (const v of venues) {
-                    const lowerName = (v.name || '').toLowerCase()
-                    if ((lowerName.includes('cubano') || lowerName.includes('joseo')) && (!v.latitude || !v.longitude)) {
-                      await updateDoc(doc(db, 'venues', v.id), {
-                        address: v.address || 'Valentin Gomez 3085, Gregorio de Laferrere',
-                        latitude: -34.7447619,
-                        longitude: -58.5914687,
-                        radius: v.radius || 50,
-                        isActive: v.isActive ?? true,
-                      }).catch(() => { })
-                    }
-                  }
-                  const collectionsToNormalize = ['users', 'events', 'qrCatalog', 'limitations'] as const
-                  for (const colName of collectionsToNormalize) {
-                    const snap = await getDocs(collection(db, colName))
-                    const docsWithoutVenue = snap.docs.filter((d) => {
-                      const vId = d.data()?.venueId
-                      const emailVal = String(d.data()?.email || '').toLowerCase()
-                      if (colName === 'users' && isMasterAdminEmail(emailVal)) return false
-                      return !vId || String(vId).trim() === ''
-                    })
-                    if (docsWithoutVenue.length > 0) {
-                      for (let i = 0; i < docsWithoutVenue.length; i += 400) {
-                        const batch = writeBatch(db)
-                        docsWithoutVenue.slice(i, i + 400).forEach((d) => {
-                          batch.update(d.ref, { venueId: cubanoVenue.id })
-                        })
-                        await batch.commit()
-                      }
-                    }
-                  }
-                } catch (err) {
-                  console.warn('Aviso normalización venueId:', err)
-                }
-              })()
-            }
-          }
 
           unsubscribeUsers = onSnapshot(
             collection(db, 'users'),
@@ -438,6 +341,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
                     userMap.set(key, rawUser)
                   }
                 }
+              }
+              if (!userMap.has(currentUserObj.email.toLowerCase())) {
+                userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
               }
               const updatedUsers = Array.from(userMap.values())
               const updatedCurrentUser = updatedUsers.find((u) => u.id === firebaseUser.uid)
@@ -457,6 +363,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
               const liveVenues = snap.docs.map((item) => ({ id: item.id, ...item.data() } as Venue))
               try { localStorage.setItem('qr-pass-line.cached-venues', JSON.stringify(liveVenues)) } catch { }
               setData((prev) => ({ ...prev, venues: liveVenues }))
+
+              // Normalización única (solo una vez por dispositivo, nunca en cada recarga)
+              if (!didLegacyCheck && liveVenues.length > 0 && !localStorage.getItem('qr-pass-line.legacy-venue-check-v1')) {
+                didLegacyCheck = true
+                try { localStorage.setItem('qr-pass-line.legacy-venue-check-v1', '1') } catch { }
+                const cubanoVenue = liveVenues.find((v) => (v.name || '').toLowerCase().includes('cubano')) || liveVenues[0]
+                if (cubanoVenue) {
+                  void (async () => {
+                    try {
+                      for (const v of liveVenues) {
+                        const lowerName = (v.name || '').toLowerCase()
+                        if ((lowerName.includes('cubano') || lowerName.includes('joseo')) && (!v.latitude || !v.longitude)) {
+                          await updateDoc(doc(db, 'venues', v.id), {
+                            address: v.address || 'Valentin Gomez 3085, Gregorio de Laferrere',
+                            latitude: -34.7447619,
+                            longitude: -58.5914687,
+                            radius: v.radius || 50,
+                            isActive: v.isActive ?? true,
+                          }).catch(() => { })
+                        }
+                      }
+                    } catch (err) {
+                      console.warn('Aviso normalización venueId:', err)
+                    }
+                  })()
+                }
+              }
             },
             (err) => {
               console.warn('Aviso sincronización de locales:', err)
@@ -477,31 +410,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
           )
         } else if (myVenueId) {
-          // Usuario de un local específico: solo lee su local y los usuarios de SU local
-          const [usersSnapshot, venueSnap] = await Promise.all([
-            getDocs(query(collection(db, 'users'), where('venueId', '==', myVenueId))),
-            getDoc(doc(db, 'venues', myVenueId)).catch(() => null),
-          ])
-
-          const userMap = new Map<string, User>()
-          for (const rawUser of usersSnapshot.docs.map((item) => asUser(item.id, item.data()))) {
-            const key = rawUser.email ? rawUser.email.toLowerCase() : rawUser.id
-            if (!userMap.has(key)) {
-              userMap.set(key, rawUser)
-            }
-          }
-          userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
-          allUsers = Array.from(userMap.values())
-
-          if (venueSnap && venueSnap.exists()) {
-            venues = [{ id: venueSnap.id, ...venueSnap.data() } as Venue]
-            try { localStorage.setItem('qr-pass-line.cached-venues', JSON.stringify(venues)) } catch { }
-          }
-
+          // Usuario de un local específico: solo lee su local y los usuarios de SU local vía onSnapshot
           setData((prev) => ({
             ...prev,
-            users: allUsers,
-            venues,
             session: { userId: currentUserObj.id },
           }))
 
@@ -513,6 +424,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
               for (const rawUser of liveUsers) {
                 const key = rawUser.email ? rawUser.email.toLowerCase() : rawUser.id
                 if (!userMap.has(key)) userMap.set(key, rawUser)
+              }
+              if (!userMap.has(currentUserObj.email.toLowerCase())) {
+                userMap.set(currentUserObj.email.toLowerCase(), currentUserObj)
               }
               const updatedUsers = Array.from(userMap.values())
               const updatedCurrentUser = updatedUsers.find((u) => u.id === firebaseUser.uid)
@@ -669,15 +583,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }))
     }
 
-    const hasGlobalTicketAccess =
+    const hasManagerAccess =
       Boolean(isMasterAdmin) ||
       currentUser.role === 'organizador' ||
       currentUser.role === 'supervisor' ||
-      currentUser.role === 'canjeador' ||
-      Boolean(currentUser.roles?.some((r) => r === 'admin' || r === 'organizador' || r === 'supervisor' || r === 'canjeador'))
+      Boolean(currentUser.roles?.some((r) => r === 'admin' || r === 'organizador' || r === 'supervisor'))
 
+    const hasRedeemerAccess =
+      currentUser.role === 'canjeador' ||
+      Boolean(currentUser.roles?.includes('canjeador'))
+
+    const hasGlobalTicketAccess = hasManagerAccess || hasRedeemerAccess
+
+    // Redondear al inicio del día para que la consulta sea estable todo el día
+    // y Firestore reutilice el caché local en disco en lugar de re-descargar en cada recarga.
     const recentCutoff = new Date()
-    recentCutoff.setDate(recentCutoff.getDate() - 45)
+    recentCutoff.setHours(0, 0, 0, 0)
+    recentCutoff.setDate(recentCutoff.getDate() - (hasManagerAccess ? 14 : 3))
     const recentCutoffIso = recentCutoff.toISOString()
 
     const eventsQuery = query(collection(db, 'events'), where('venueId', '==', targetVenueId))
