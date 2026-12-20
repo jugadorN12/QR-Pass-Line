@@ -13,13 +13,18 @@ export type QrScannerRef = {
   resume: () => void
 }
 
-export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pauseOnScan }, ref) => {
+export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pauseOnScan = true }, ref) => {
   const scannerRef = useRef<Html5Qrcode | null>(null)
   const isStartingRef = useRef(false)
   const isPausedRef = useRef(false)
+  const onScanRef = useRef(onScan)
+  const pauseOnScanRef = useRef(pauseOnScan)
   const lastScannedTimeRef = useRef<number>(0)
   const lastScannedCodeRef = useRef<string>('')
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  onScanRef.current = onScan
+  pauseOnScanRef.current = pauseOnScan
   const [active, setActive] = useState(false)
   const [error, setError] = useState('')
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment')
@@ -48,8 +53,10 @@ export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pau
     },
     resume() {
       isPausedRef.current = false
-      lastScannedCodeRef.current = ''
-      lastScannedTimeRef.current = 0
+      // Conservamos lastScannedCodeRef y actualizamos la marca de tiempo
+      // para evitar re-leer inmediatamente el mismo QR si sigue frente a la cámara.
+      // Un QR distinto en la fila se lee igual de rápido (350ms).
+      lastScannedTimeRef.current = Date.now()
       try {
         if (scannerRef.current?.isScanning) {
           scannerRef.current.resume()
@@ -161,16 +168,19 @@ export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pau
           const now = Date.now()
           const isSameCode = decodedText === lastScannedCodeRef.current
 
-          // If scanning the exact same code repeatedly, wait 1.5s
-          // If scanning different customers in line, allow instant reading after only 350ms
-          if (isSameCode && now - lastScannedTimeRef.current < 1500) {
+          // Si es exactamente el mismo código, ignorar durante 2.5s para evitar doble lectura accidental
+          // Si es otro QR distinto en la fila, permitir lectura rápida luego de 350ms
+          if (isSameCode && now - lastScannedTimeRef.current < 2500) {
             return
           }
           if (!isSameCode && now - lastScannedTimeRef.current < 350) {
             return
           }
 
-          if (pauseOnScan) {
+          lastScannedTimeRef.current = now
+          lastScannedCodeRef.current = decodedText
+
+          if (pauseOnScanRef.current) {
             isPausedRef.current = true
             try {
               if (scannerRef.current?.isScanning) {
@@ -178,9 +188,6 @@ export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pau
               }
             } catch {}
           }
-
-          lastScannedTimeRef.current = now
-          lastScannedCodeRef.current = decodedText
 
           // Instant haptic feedback for door staff
           try {
@@ -205,7 +212,7 @@ export const QrScanner = forwardRef<QrScannerRef, QrScannerProps>(({ onScan, pau
           } catch {}
 
           try {
-            onScan(decodedText)
+            onScanRef.current(decodedText)
           } catch (e) {
             console.error('Error handling scan callback:', e)
           }

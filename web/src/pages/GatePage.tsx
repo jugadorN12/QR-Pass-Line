@@ -112,7 +112,6 @@ type ScanResult =
 function GatePageContent() {
   const { currentUser, activeVenue, events, redeemTicket, redeemTicketWithException, updateTicketQuantity } = useApp()
   const scannerRef = useRef<QrScannerRef | null>(null)
-  const isCanjeador = currentUser?.role === 'canjeador' || Boolean(currentUser?.roles?.includes('canjeador'))
   const isMasterAdmin = isMasterAdminEmail(currentUser?.email) || currentUser?.role === 'admin' || Boolean(currentUser?.roles?.includes('admin'))
   const isProcessingRef = useRef(false)
   const geoCacheRef = useRef<{ lat: number; lng: number; updatedAt: number } | null>(null)
@@ -156,10 +155,8 @@ function GatePageContent() {
 
   function handleDismissScanResult() {
     setScanResult(null)
-    if (isCanjeador) {
-      isProcessingRef.current = false
-      scannerRef.current?.resume()
-    }
+    isProcessingRef.current = false
+    scannerRef.current?.resume()
   }
 
   const [manualCode, setManualCode] = useState('')
@@ -192,11 +189,9 @@ function GatePageContent() {
     const trimmed = rawValue.trim()
     if (!trimmed) return
 
-    if (isCanjeador) {
-      if (isProcessingRef.current) return
-      isProcessingRef.current = true
-      scannerRef.current?.pause()
-    }
+    if (isProcessingRef.current) return
+    isProcessingRef.current = true
+    scannerRef.current?.pause()
 
     try {
       // 1. Verificar si el establecimiento está activo y vigente
@@ -257,9 +252,7 @@ function GatePageContent() {
         setTimeout(() => reject(new Error('timeout_connection')), 8000)
       )
 
-      const result: any = isCanjeador
-        ? await Promise.race([redeemTicket(code), timeoutPromise])
-        : await redeemTicket(code)
+      const result: any = await Promise.race([redeemTicket(code), timeoutPromise])
 
       if (result.ok) {
         const numBenefited = typeof result.ticket?.quantity === 'number' && result.ticket.quantity > 0
@@ -533,7 +526,7 @@ function GatePageContent() {
         <section className="card stack" style={{ padding: 12, borderRadius: 24, position: 'relative', overflow: 'visible', background: '#fff' }}>
           {/* Scanner Component with Continuous Live Camera */}
           <div style={{ position: 'relative', width: '100%' }}>
-            <QrScanner ref={scannerRef} pauseOnScan={isCanjeador} onScan={(rawValue) => void redeemValue(rawValue)} />
+            <QrScanner ref={scannerRef} pauseOnScan={true} onScan={(rawValue) => void redeemValue(rawValue)} />
 
             {/* Floating Action Button / Menu Trigger (Imagen 2 & 3) */}
             <div style={{ position: 'absolute', bottom: 16, right: 16, zIndex: 50, display: 'flex', flexDirection: 'column-reverse', alignItems: 'center', gap: 12 }}>
