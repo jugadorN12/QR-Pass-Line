@@ -4,7 +4,7 @@ import { useApp, isEntityForVenue, isMasterAdminEmail } from '../context/AppCont
 import type { TicketItem } from '../types'
 import { DottedQrImage, drawDottedQr } from '../components/DottedQrImage'
 import { TutorialButton } from '../components/SectionTutorial'
-import { formatCouponSchedule, formatCouponTimeBadge, getCouponBaseDate, parseDMY, SPANISH_DAY_NAMES, isLimitationExpired, getLimitationUsage } from '../lib/dateUtils'
+import { formatCouponSchedule, formatCouponTimeBadge, getCouponBaseDate, parseDMY, SPANISH_DAY_NAMES, isLimitationExpired, getLimitationUsage, pickClosestActiveEvent } from '../lib/dateUtils'
 
 export function SellerEmitPage() {
   const { currentUser, events, qrCatalog, limitations, tickets, issueTicket, couponTemplate, activeVenue, venues } = useApp()
@@ -30,7 +30,7 @@ export function SellerEmitPage() {
 
   const targetVenueId = activeVenue?.id || currentUser?.venueId
   const venueEvents = events.filter(e => isEntityForVenue(e.venueId, targetVenueId, venues))
-  const activeEvent = venueEvents.find((e) => e.status === 'activo') || venueEvents[0]
+  const activeEvent = useMemo(() => pickClosestActiveEvent(venueEvents), [venueEvents])
   const venueQrCatalog = qrCatalog.filter(q => isEntityForVenue(q.venueId, targetVenueId, venues))
 
   const businessName = activeVenue?.name || 'Local'
@@ -121,7 +121,11 @@ export function SellerEmitPage() {
       return activeUserLimitations.map((lim) => {
         const catalogItem = qrCatalog.find((q) => q.id === lim.couponId)
         const { totalQuota, issuedCount, available } = getLimitationUsage(lim, tickets, events, qrCatalog)
-        const couponDays = (catalogItem?.days && catalogItem.days.length > 0) ? catalogItem.days : lim.days
+        const hasSpecificLimDays = Array.isArray(lim.days) && lim.days.length > 0 && lim.days.length < 7
+        const hasSpecificCatDays = Array.isArray(catalogItem?.days) && catalogItem.days.length > 0 && catalogItem.days.length < 7
+        const couponDays = hasSpecificLimDays
+          ? lim.days
+          : (hasSpecificCatDays ? catalogItem!.days : (lim.days?.length ? lim.days : catalogItem?.days))
         const couponSchedule = formatCouponSchedule(activeEvent, {
           ...catalogItem,
           period: lim.period,
@@ -247,14 +251,14 @@ export function SellerEmitPage() {
       const menItem = items.find((it) => it.couponName.toLowerCase().includes('caballero') || it.couponName.toLowerCase().includes('hombre'))
       const womenItem = items.find((it) => it.couponName.toLowerCase().includes('dama') || it.couponName.toLowerCase().includes('mujer'))
 
-      // Buscar si existe un evento activo cuya fecha coincida con el día del cupón (ej: Domingo)
+      // Buscar si existe un evento activo cuya fecha coincida con la fecha real del cupón/limitación
       let targetEvent = activeEvent
-      const targetBaseDate = getCouponBaseDate(undefined, selectedItems[0])
+      const targetBaseDate = getCouponBaseDate(activeEvent, selectedItems[0])
       const targetDateIso = `${targetBaseDate.getFullYear()}-${String(targetBaseDate.getMonth() + 1).padStart(2, '0')}-${String(targetBaseDate.getDate()).padStart(2, '0')}`
 
-      const matchingEvent = venueEvents.find(
-        (e) => e.status === 'activo' && e.date && e.date.startsWith(targetDateIso)
-      )
+      const matchingEvent =
+        venueEvents.find((e) => e.status === 'activo' && e.date && e.date.startsWith(targetDateIso)) ||
+        venueEvents.find((e) => e.date && e.date.startsWith(targetDateIso))
       if (matchingEvent) {
         targetEvent = matchingEvent
       }

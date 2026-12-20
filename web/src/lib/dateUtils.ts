@@ -97,14 +97,14 @@ export function isSaturday(dateStr: string): boolean {
 export function getWeeklyDateRange(dateStr: string): { startStr: string; endStr: string; label: string } {
   const target = parseDate(dateStr)
   const dayOfWeek = target.getDay() // 0 = Sun, 6 = Sat
-  
+
   // Calculate Sunday of the current week (or Monday depending on cycle)
   const sunday = new Date(target)
   sunday.setDate(target.getDate() - dayOfWeek)
-  
+
   const saturday = new Date(sunday)
   saturday.setDate(sunday.getDate() + 6)
-  
+
   const toIso = (d: Date) => {
     const y = d.getFullYear()
     const m = String(d.getMonth() + 1).padStart(2, '0')
@@ -145,7 +145,80 @@ export const DAY_CODE_TO_INDEX: Record<string, number> = {
   SÁBADO: 6,
 }
 
+/**
+ * Selecciona el evento activo más relevante para la jornada actual:
+ * 1) Evento activo cuya fecha coincide con la noche operativa actual.
+ * 2) Próximo evento activo futuro más cercano.
+ * 3) Evento activo pasado más reciente (fallback).
+ */
+export function pickClosestActiveEvent(events: ClubEvent[], now: Date = new Date()): ClubEvent | undefined {
+  if (!events || events.length === 0) return undefined
+  const activeEvents = events.filter((e) => e.status === 'activo')
+  const pool = activeEvents.length > 0 ? activeEvents : events
+  if (pool.length === 1) return pool[0]
+
+  const opToday = getOperationalDateString(now)
+  const exactToday = pool.find((e) => e.date && String(e.date).split('T')[0].trim() === opToday)
+  if (exactToday) return exactToday
+
+  const todayMs = parseDate(opToday).getTime()
+  const withTime = pool.map((e) => ({
+    ev: e,
+    time: e.date ? parseDate(e.date).getTime() : Number.MAX_SAFE_INTEGER,
+  }))
+
+  const upcoming = withTime
+    .filter((item) => !isNaN(item.time) && item.time >= todayMs)
+    .sort((a, b) => a.time - b.time)
+  if (upcoming.length > 0) return upcoming[0].ev
+
+  const past = withTime
+    .filter((item) => !isNaN(item.time) && item.time < todayMs)
+    .sort((a, b) => b.time - a.time)
+  if (past.length > 0) return past[0].ev
+
+  return pool[0]
+}
+
 export function getCouponBaseDate(event?: ClubEvent, coupon?: any, referenceDate: Date = new Date()): Date {
+  // 0. Si el cupón/limitación tiene un período explícito (ej: "19/12/2026 - 19/12/2026" o rango semanal)
+  if (coupon?.period && coupon.period !== 'Ilimitado' && String(coupon.period).includes('-')) {
+    const parts = String(coupon.period).split('-').map((s: string) => s.trim())
+    const start = parts[0] ? parseDate(parts[0]) : null
+    const end = parts[1] ? parseDate(parts[1]) : start
+    if (start && !isNaN(start.getTime()) && end && !isNaN(end.getTime())) {
+      const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+      const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate())
+
+      // Período de un solo día exacto (ej: 19/12/2026 - 19/12/2026)
+      if (startDay.getTime() === endDay.getTime()) {
+        return startDay
+      }
+
+      // Si tiene días específicos dentro de ese período, buscar el más cercano desde hoy operativo
+      const rawDays: string[] = Array.isArray(coupon?.days) ? coupon.days : []
+      const cleanPeriodDays = rawDays
+        .map((d) => DAY_CODE_TO_INDEX[String(d).trim().toUpperCase()])
+        .filter((d): d is number => typeof d === 'number' && !isNaN(d))
+
+      if (cleanPeriodDays.length > 0 && cleanPeriodDays.length < 7) {
+        const opNow = parseDate(getOperationalDateString(referenceDate))
+        const searchStart = opNow.getTime() > startDay.getTime() && opNow.getTime() <= endDay.getTime()
+          ? opNow
+          : startDay
+        const cursor = new Date(searchStart)
+        let guard = 0
+        while (cursor.getTime() <= endDay.getTime() && guard < 60) {
+          if (cleanPeriodDays.includes(cursor.getDay())) {
+            return new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())
+          }
+          cursor.setDate(cursor.getDate() + 1)
+          guard++
+        }
+      }
+    }
+  }
+
   // 1. Si el evento tiene una fecha definida y válida
   if (event?.date) {
     const parsed = parseDate(event.date)
@@ -246,7 +319,7 @@ export function getCouponEndDate(baseDate: Date, durationStr: string, fromStr: s
 
 export function formatCouponSchedule(event?: ClubEvent, coupon?: any): string {
   if (!coupon) return 'Válido para el evento'
-  
+
   const mode = coupon.scheduleMode || 'full'
   if (mode === 'hidden') {
     return 'Sin restricción horaria'
@@ -373,22 +446,22 @@ export function formatCouponTimeBadge(coupon?: any): string {
 
 export type ScheduleValidityResult =
   | {
-      ok: true
-      isMixed?: boolean
-      menLimitTime?: string
-      womenLimitTime?: string
-    }
+    ok: true
+    isMixed?: boolean
+    menLimitTime?: string
+    womenLimitTime?: string
+  }
   | {
-      ok: false
-      reason: 'expired_schedule' | 'partial_schedule_expired'
-      message: string
-      limitTime: string
-      isMixed?: boolean
-      menExpired?: boolean
-      womenExpired?: boolean
-      menLimitTime?: string
-      womenLimitTime?: string
-    }
+    ok: false
+    reason: 'expired_schedule' | 'partial_schedule_expired'
+    message: string
+    limitTime: string
+    isMixed?: boolean
+    menExpired?: boolean
+    womenExpired?: boolean
+    menLimitTime?: string
+    womenLimitTime?: string
+  }
 
 export function checkCouponScheduleValidity(
   event?: ClubEvent,
