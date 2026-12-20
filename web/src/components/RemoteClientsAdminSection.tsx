@@ -11,12 +11,57 @@ import {
 } from '../lib/remoteClients'
 import { isVenueEnabled, type Venue } from '../types'
 
+export type RemoteActionContext = {
+  client: RemoteClientConfig
+  venue: Venue
+  refresh: () => Promise<void>
+}
+
 type Props = {
   masterEmail: string
   onMessage?: (msg: string) => void
+  onEditVenue?: (ctx: RemoteActionContext) => void
+  onPayByDate?: (ctx: RemoteActionContext) => void
+  onEditButtons?: (ctx: RemoteActionContext) => void
 }
 
-function RemoteClientCard({ client, masterEmail, onMessage }: { client: RemoteClientConfig; masterEmail: string; onMessage?: (msg: string) => void }) {
+function formatDueDate(v: Venue): { label: string; isOverdue: boolean } | null {
+  if (v.nextDueAtMs && v.nextDueAtMs > 0) {
+    const d = new Date(v.nextDueAtMs)
+    if (!Number.isNaN(d.getTime())) {
+      return {
+        label: d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' hs',
+        isOverdue: Date.now() > v.nextDueAtMs,
+      }
+    }
+  }
+  if (v.nextDueAt && v.nextDueAt.trim() !== '') {
+    const d = new Date(v.nextDueAt)
+    if (!Number.isNaN(d.getTime())) {
+      return {
+        label: d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' hs',
+        isOverdue: Date.now() > d.getTime(),
+      }
+    }
+  }
+  return null
+}
+
+function RemoteClientCard({
+  client,
+  masterEmail,
+  onMessage,
+  onEditVenue,
+  onPayByDate,
+  onEditButtons,
+}: {
+  client: RemoteClientConfig
+  masterEmail: string
+  onMessage?: (msg: string) => void
+  onEditVenue?: (ctx: RemoteActionContext) => void
+  onPayByDate?: (ctx: RemoteActionContext) => void
+  onEditButtons?: (ctx: RemoteActionContext) => void
+}) {
   const [connectedEmail, setConnectedEmail] = useState<string | null>(null)
   const [venues, setVenues] = useState<Venue[]>([])
   const [loading, setLoading] = useState(true)
@@ -166,34 +211,62 @@ function RemoteClientCard({ client, masterEmail, onMessage }: { client: RemoteCl
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {venues.map((v) => {
             const enabled = isVenueEnabled(v)
+            const hasGeo = Boolean(v.address && v.address.trim() && v.latitude && v.longitude)
             const hasEmergency = Boolean(v.freeLocation || v.freeEventDate || v.freeSchedule)
+            const due = formatDueDate(v)
+            const ctx: RemoteActionContext = { client, venue: v, refresh: refreshVenues }
+
             return (
-              <div key={v.id} style={{ border: hasEmergency ? '1.5px solid #ea580c' : '1px solid #e2e8f0', background: hasEmergency ? '#fff7ed' : '#f8fafc', borderRadius: 10, padding: 12 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <div>
-                    <strong style={{ fontSize: 14, color: '#0f172a' }}>{v.name}</strong>{' '}
+              <div key={v.id} style={{ border: hasEmergency ? '1.5px solid #ea580c' : '1px solid #e2e8f0', background: hasEmergency ? '#fff7ed' : '#f8fafc', borderRadius: 12, padding: 14 }}>
+                <div style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ fontSize: 15, color: '#0f172a' }}>{v.name}</strong>
                     <span style={{ fontSize: 11, fontWeight: 800, color: enabled ? '#166534' : '#991b1b', background: enabled ? '#dcfce7' : '#fee2e2', padding: '2px 8px', borderRadius: 999 }}>
                       {enabled ? 'ACTIVO' : 'DESACTIVADO'}
                     </span>
+                    {v.isDemo && (
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#6b21a8', background: '#f3e8ff', padding: '2px 8px', borderRadius: 999 }}>
+                        🧪 DEMO
+                      </span>
+                    )}
+                    {v.serviceType && (
+                      <span style={{ fontSize: 11, fontWeight: 700, color: '#1e3a8a', background: '#dbeafe', padding: '2px 8px', borderRadius: 999 }}>
+                        📦 {v.serviceType}
+                      </span>
+                    )}
                     {hasEmergency && (
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#9a3412', background: '#fed7aa', padding: '2px 8px', borderRadius: 999, marginLeft: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: '#9a3412', background: '#fed7aa', padding: '2px 8px', borderRadius: 999 }}>
                         ⚠️ MODO EMERGENCIA ACTIVO
                       </span>
                     )}
-                    {v.address && <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>📍 {v.address}</div>}
                   </div>
-                  <a
-                    href={`${client.hostingUrl}/encargado`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="admin-btn-reset"
-                    style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, textDecoration: 'none', padding: '6px 12px', fontSize: 12 }}
-                  >
-                    👁️ Abrir panel ↗
-                  </a>
+                  {v.address && <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>📍 {v.address}{v.crossStreets ? ` (entre ${v.crossStreets})` : ''}</div>}
+                  <div className="admin-venue-meta" style={{ marginTop: 6 }}>
+                    {due && (
+                      <span
+                        className="admin-venue-tag"
+                        style={{
+                          background: due.isOverdue ? '#fee2e2' : '#fef9c3',
+                          color: due.isOverdue ? '#b91c1c' : '#854d0e',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {due.isOverdue ? '⚠️ Venció: ' : '💳 Vence: '}{due.label}
+                      </span>
+                    )}
+                    {hasGeo && !v.freeLocation ? (
+                      <span className="admin-venue-tag" style={{ background: '#f0fdf4', color: '#166534' }}>
+                        🎯 Radio: {v.radius || 50}m · 🌐 GPS Activo
+                      </span>
+                    ) : (
+                      <span className="admin-venue-tag" style={{ background: '#ffedd5', color: '#9a3412' }}>
+                        🔓 Canje libre (sin límite de zona)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <div className="admin-user-card-actions" style={{ flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     disabled={savingId === `${v.id}:isActive`}
@@ -205,12 +278,45 @@ function RemoteClientCard({ client, masterEmail, onMessage }: { client: RemoteCl
                   </button>
                   <button
                     type="button"
+                    className="admin-btn-reset"
+                    style={{ background: '#f59e0b', color: '#fff', fontWeight: 700 }}
+                    onClick={() => onEditVenue?.(ctx)}
+                  >
+                    ✏️ Editar Local / Dirección / Plan
+                  </button>
+                  <button
+                    type="button"
                     disabled={savingId === `${v.id}:pay`}
                     className="admin-btn-reset"
                     style={{ background: '#15803d', color: '#fff', fontWeight: 700 }}
                     onClick={() => void handleAdd30Days(v)}
                   >
                     💰 Pago (+30d)
+                  </button>
+                  <button
+                    type="button"
+                    className="admin-btn-reset"
+                    style={{ background: '#7c3aed', color: '#fff', fontWeight: 700 }}
+                    onClick={() => onPayByDate?.(ctx)}
+                  >
+                    📅 Paga por fecha
+                  </button>
+                  <a
+                    href={`${client.hostingUrl}/encargado`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="admin-btn-reset"
+                    style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                  >
+                    👁️ Ver Panel ↗
+                  </a>
+                  <button
+                    type="button"
+                    className="admin-btn-reset"
+                    style={{ background: '#0284c7', color: '#fff', fontWeight: 700 }}
+                    onClick={() => onEditButtons?.(ctx)}
+                  >
+                    🎛️ Botones
                   </button>
                   <button
                     type="button"
@@ -249,7 +355,7 @@ function RemoteClientCard({ client, masterEmail, onMessage }: { client: RemoteCl
   )
 }
 
-export function RemoteClientsAdminSection({ masterEmail, onMessage }: Props) {
+export function RemoteClientsAdminSection({ masterEmail, onMessage, onEditVenue, onPayByDate, onEditButtons }: Props) {
   const currentProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID || 'qr-pass-line'
   if (currentProjectId !== 'qr-pass-line' || REMOTE_CLIENTS.length === 0) {
     return null
@@ -261,10 +367,18 @@ export function RemoteClientsAdminSection({ masterEmail, onMessage }: Props) {
         🌐 Clientes Independientes (Control Central)
       </h2>
       <p style={{ margin: '0 0 8px', fontSize: 13, color: '#0369a1' }}>
-        Cada cliente tiene su propio Firebase aislado, pero los controlás todos desde este único panel Super Admin.
+        Cada cliente tiene su propio Firebase aislado, pero los controlás todos con los mismos botones desde este único panel Super Admin.
       </p>
       {REMOTE_CLIENTS.map((client) => (
-        <RemoteClientCard key={client.slug} client={client} masterEmail={masterEmail} onMessage={onMessage} />
+        <RemoteClientCard
+          key={client.slug}
+          client={client}
+          masterEmail={masterEmail}
+          onMessage={onMessage}
+          onEditVenue={onEditVenue}
+          onPayByDate={onPayByDate}
+          onEditButtons={onEditButtons}
+        />
       ))}
     </section>
   )

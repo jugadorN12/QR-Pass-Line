@@ -6,7 +6,8 @@ import { defaultVenueVisibleButtons } from '../types'
 import { parseGoogleMapsCoords } from '../lib/geo'
 import { CouponTemplateEditor } from '../components/CouponTemplateEditor'
 import { UserAvatar } from '../components/UserAvatar'
-import { RemoteClientsAdminSection } from '../components/RemoteClientsAdminSection'
+import { RemoteClientsAdminSection, type RemoteActionContext } from '../components/RemoteClientsAdminSection'
+import { updateRemoteVenue } from '../lib/remoteClients'
 import './AdminDashboard.css'
 
 const SERVICE_OPTIONS: { value: VenueServiceType; label: string }[] = [
@@ -262,6 +263,17 @@ export function AdminDashboardPage() {
   const [replaceEmail, setReplaceEmail] = useState('')
   const [replacePass, setReplacePass] = useState('123456')
   const [isReplacingUser, setIsReplacingUser] = useState(false)
+  const [remoteSaveCtx, setRemoteSaveCtx] = useState<RemoteActionContext | null>(null)
+
+  async function saveVenueChanges(venueId: string, updates: Partial<Venue>) {
+    if (remoteSaveCtx && remoteSaveCtx.venue.id === venueId) {
+      await updateRemoteVenue(remoteSaveCtx.client, venueId, updates)
+      await remoteSaveCtx.refresh()
+      setRemoteSaveCtx(null)
+    } else {
+      await updateVenue(venueId, updates)
+    }
+  }
 
   // Demo creation state
   const [isCreatingDemo, setIsCreatingDemo] = useState(false)
@@ -593,7 +605,7 @@ export function AdminDashboardPage() {
       if (payAmountValue.trim() !== '') {
         updates.monthlyFee = Number(payAmountValue) || 0
       }
-      await updateVenue(payByDateVenue.id, updates)
+      await saveVenueChanges(payByDateVenue.id, updates)
       setMessage(`📅 "${payByDateVenue.name}" habilitado hasta el ${targetDate.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} hs.`)
       setPayByDateVenue(null)
     } catch (err: any) {
@@ -644,7 +656,7 @@ export function AdminDashboardPage() {
         nextDueAt: nextDueDateObj ? nextDueDateObj.toISOString() : '',
         nextDueAtMs: nextDueDateObj ? nextDueDateObj.getTime() : 0,
       }
-      await updateVenue(editingVenue.id, updates)
+      await saveVenueChanges(editingVenue.id, updates)
       setMessage(`✓ Local "${cleanName}" actualizado correctamente.`)
       setEditingVenue(null)
     } catch (err: any) {
@@ -707,7 +719,7 @@ export function AdminDashboardPage() {
     if (!editingVenueButtons || isSavingButtons) return
     setIsSavingButtons(true)
     try {
-      await updateVenue(editingVenueButtons.id, {
+      await saveVenueChanges(editingVenueButtons.id, {
         visibleButtons: editButtonsState
       })
       setMessage(`✓ Permisos de botones actualizados para "${editingVenueButtons.name}"`)
@@ -1439,6 +1451,15 @@ export function AdminDashboardPage() {
                         </div>
                       </div>
                       <div className="admin-user-card-actions" style={{ flexWrap: 'wrap' }}>
+                        {v.redirectUrl ? (
+                          <div style={{ width: '100%', padding: '10px 12px', borderRadius: 10, background: '#e0f2fe', border: '1px solid #bae6fd', color: '#0369a1', fontSize: 12, fontWeight: 700 }}>
+                            ↪ Migrado a proyecto independiente — controlalo desde la sección <strong>Clientes Independientes</strong> abajo.
+                            <div style={{ fontWeight: 500, fontSize: 11, marginTop: 2 }}>
+                              No borrar este registro: mantiene viva la redirección automática a {v.redirectUrl}.
+                            </div>
+                          </div>
+                        ) : (
+                        <>
                         <button
                           type="button"
                           className="admin-btn-reset"
@@ -1544,6 +1565,8 @@ export function AdminDashboardPage() {
                         >
                           🗑️ Eliminar
                         </button>
+                        </>
+                        )}
                       </div>
                     </div>
                   )
@@ -1554,6 +1577,18 @@ export function AdminDashboardPage() {
             <RemoteClientsAdminSection
               masterEmail={currentUser?.email || 'simplemente_anibal@hotmail.com'}
               onMessage={(msg) => setMessage(msg)}
+              onEditVenue={(ctx) => {
+                setRemoteSaveCtx(ctx)
+                handleOpenEditVenue(ctx.venue)
+              }}
+              onPayByDate={(ctx) => {
+                setRemoteSaveCtx(ctx)
+                handleOpenPayByDate(ctx.venue)
+              }}
+              onEditButtons={(ctx) => {
+                setRemoteSaveCtx(ctx)
+                handleOpenEditButtons(ctx.venue)
+              }}
             />
           </div>
         )}
