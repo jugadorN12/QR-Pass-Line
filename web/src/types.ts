@@ -81,6 +81,7 @@ export type Venue = {
   primaryColor?: string
   brandStrongColor?: string
   backgroundColor?: string
+  redirectUrl?: string
   createdAt: string
 }
 

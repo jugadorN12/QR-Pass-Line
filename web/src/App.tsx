@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useApp, isMasterAdminEmail } from './context/AppContext'
 import { isVenueEnabled } from './types'
 import { Shell } from './components/Shell'
@@ -170,13 +170,87 @@ function HomeRedirect() {
   return <Navigate to="/seleccionar-rol" replace />
 }
 
+function VenueRedirectScreen({ venueName, targetUrl }: { venueName: string; targetUrl: string }) {
+  const [secondsLeft, setSecondsLeft] = useState(4)
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setSecondsLeft((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    const timer = setTimeout(() => {
+      window.location.replace(targetUrl)
+    }, 4000)
+    return () => {
+      clearInterval(interval)
+      clearTimeout(timer)
+    }
+  }, [targetUrl])
+
+  return (
+    <main className="role-screen" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#f8fafc', padding: 16 }}>
+      <div className="role-card" style={{ maxWidth: 440, width: '100%', padding: '32px 24px', textAlign: 'center', background: '#fff', borderRadius: 24, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+        <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', border: '2px solid #bfdbfe', display: 'grid', placeItems: 'center', fontSize: 30, margin: '0 auto 16px' }}>
+          🚀
+        </div>
+        <h2 style={{ fontSize: 22, fontWeight: 900, color: '#0f172a', margin: '0 0 10px' }}>
+          Actualizamos el panel de {venueName}
+        </h2>
+        <p style={{ fontSize: 14, color: '#475569', margin: '0 0 14px', lineHeight: 1.5 }}>
+          Te estamos llevando automáticamente a la nueva dirección exclusiva de <strong>{venueName}</strong>.
+        </p>
+        <div style={{ background: '#fffbeb', border: '1.5px solid #fcd34d', borderRadius: 14, padding: '14px 16px', margin: '0 0 20px', textAlign: 'left' }}>
+          <p style={{ fontSize: 14, fontWeight: 800, color: '#92400e', margin: 0, lineHeight: 1.45 }}>
+            Importante: solo por esta única vez, vas a tener que volver a ingresar tu mismo correo y contraseña.
+          </p>
+        </div>
+        <a
+          href={targetUrl}
+          className="btn btn-primary btn-block"
+          style={{ height: 48, borderRadius: 12, fontWeight: 800, background: '#1e3a8a', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', color: '#fff', width: '100%' }}
+        >
+          Ir ahora a mi nuevo panel →
+        </a>
+        <p style={{ fontSize: 12, color: '#64748b', marginTop: 12 }}>
+          Redirigiendo automáticamente en {secondsLeft}s…
+        </p>
+      </div>
+    </main>
+  )
+}
+
+function VenueRedirectGuard({ children }: { children: ReactNode }) {
+  const { currentUser, activeVenue } = useApp()
+
+  if (currentUser && activeVenue?.redirectUrl) {
+    const isMaster =
+      isMasterAdminEmail(currentUser.email) ||
+      currentUser.role === 'admin' ||
+      Boolean(currentUser.roles?.includes('admin'))
+
+    if (!isMaster) {
+      const rawTarget = activeVenue.redirectUrl.trim()
+      try {
+        const targetOrigin = new URL(rawTarget).origin
+        if (typeof window !== 'undefined' && targetOrigin !== window.location.origin) {
+          return <VenueRedirectScreen venueName={activeVenue.name || 'tu local'} targetUrl={rawTarget} />
+        }
+      } catch {
+        // Ignorar URL inválida
+      }
+    }
+  }
+
+  return <>{children}</>
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <ForceChangePasswordModal />
-      <SectionTutorial />
-      <Suspense fallback={<main className="role-screen"><div className="role-main"><div className="role-card">Cargando...</div></div></main>}>
-        <Routes>
+      <VenueRedirectGuard>
+        <ForceChangePasswordModal />
+        <SectionTutorial />
+        <Suspense fallback={<main className="role-screen"><div className="role-main"><div className="role-card">Cargando...</div></div></main>}>
+          <Routes>
           <Route path="/" element={<HomeRedirect />} />
           <Route path="/ingresar" element={<AuthPage />} />
           <Route path="/seleccionar-rol" element={<RoleGate />} />
@@ -223,8 +297,9 @@ export default function App() {
             <Route path="/equipo" element={<TeamPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
+          </Routes>
+        </Suspense>
+      </VenueRedirectGuard>
     </BrowserRouter>
   )
 }
