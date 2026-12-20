@@ -6,6 +6,7 @@ import { defaultVenueVisibleButtons } from '../types'
 import { parseGoogleMapsCoords } from '../lib/geo'
 import { CouponTemplateEditor } from '../components/CouponTemplateEditor'
 import { UserAvatar } from '../components/UserAvatar'
+import { RemoteClientsAdminSection } from '../components/RemoteClientsAdminSection'
 import './AdminDashboard.css'
 
 const SERVICE_OPTIONS: { value: VenueServiceType; label: string }[] = [
@@ -246,7 +247,7 @@ function renderButtonsSelector(
 }
 
 export function AdminDashboardPage() {
-  const { users, venues, updateUserRole, deleteUser, adminResetPassword, createVenue, updateVenue, deleteVenue, addMember, replaceMember, createDemoVenue, logout, activeVenue, setAdminActiveVenue } = useApp()
+  const { currentUser, users, venues, updateUserRole, deleteUser, adminResetPassword, createVenue, updateVenue, deleteVenue, addMember, replaceMember, createDemoVenue, logout, activeVenue, setAdminActiveVenue } = useApp()
   const [tab, setTab] = useState<'users' | 'venues' | 'settings' | 'template'>('users')
   const [globalLogo, setGlobalLogo] = useState(() => localStorage.getItem('qr-pass-line.logo') ?? '')
 
@@ -1549,6 +1550,11 @@ export function AdminDashboardPage() {
                 })}
               </div>
             )}
+
+            <RemoteClientsAdminSection
+              masterEmail={currentUser?.email || 'simplemente_anibal@hotmail.com'}
+              onMessage={(msg) => setMessage(msg)}
+            />
           </div>
         )}
 
