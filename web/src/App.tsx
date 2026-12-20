@@ -221,6 +221,10 @@ function VenueRedirectScreen({ venueName, targetUrl }: { venueName: string; targ
 function VenueRedirectGuard({ children }: { children: ReactNode }) {
   const { currentUser, activeVenue } = useApp()
 
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+    return <>{children}</>
+  }
+
   if (currentUser && activeVenue?.redirectUrl) {
     const isMaster =
       isMasterAdminEmail(currentUser.email) ||
