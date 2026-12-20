@@ -5,3 +5,11 @@ node_modules/
 dist/
 build/
 .DS_Store
+web/.env.local
+web/.env.production.local
+clientes/*.env
+!clientes/.env.example
+*firebase-adminsdk*.json
+*service-account*.json
+auth-export*.json
+migration-*.json

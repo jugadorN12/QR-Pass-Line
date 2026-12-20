@@ -3,7 +3,12 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { AppProvider } from './context/AppContext'
+import { APP_CLIENT_NAME } from './lib/firebase'
 import { registerSW } from 'virtual:pwa-register'
+
+if (typeof document !== 'undefined' && APP_CLIENT_NAME) {
+  document.title = APP_CLIENT_NAME
+}
 
 // Auto-register service worker con detección y recarga instantánea de nuevas versiones
 const updateSW = registerSW({

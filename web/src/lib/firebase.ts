@@ -7,13 +7,15 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore'
 
+export const APP_CLIENT_NAME = import.meta.env.VITE_APP_NAME || 'QR Pass Line'
+
 const firebaseConfig = {
-  apiKey: 'AIzaSyCEBMURnLR9qHpCstt-E4xlsUNWMTpMYdU',
-  authDomain: 'qr-pass-line.firebaseapp.com',
-  projectId: 'qr-pass-line',
-  storageBucket: 'qr-pass-line.firebasestorage.app',
-  messagingSenderId: '812800113571',
-  appId: '1:812800113571:web:5829b2e63e1d8d763eb816',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyCEBMURnLR9qHpCstt-E4xlsUNWMTpMYdU',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'qr-pass-line.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'qr-pass-line',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'qr-pass-line.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '812800113571',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:812800113571:web:5829b2e63e1d8d763eb816',
 }
 
 export const firebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig)
