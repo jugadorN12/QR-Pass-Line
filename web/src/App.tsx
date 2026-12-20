@@ -115,11 +115,38 @@ function ProtectedRoutes() {
 }
 
 function AdminGate({ children }: { children: ReactNode }) {
-  const { currentUser, loading } = useApp()
+  const { currentUser, loading, logout } = useApp()
   if (loading) return <main className="role-screen"><div className="role-main"><div className="role-card">Cargando QR Pass Line…</div></div></main>
   if (!currentUser) return <Navigate to="/ingresar" replace />
   const isAdm = currentUser.role === 'admin' || Boolean(currentUser.roles?.includes('admin')) || isMasterAdminEmail(currentUser.email)
-  if (!isAdm) return <Navigate to="/seleccionar-rol" replace />
+  if (!isAdm) {
+    return (
+      <main className="role-screen" style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#f8fafc', padding: 16 }}>
+        <div className="role-card" style={{ maxWidth: 420, width: '100%', padding: '32px 24px', textAlign: 'center', background: '#fff', borderRadius: 24, boxShadow: '0 10px 30px rgba(0,0,0,0.08)' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#fef2f2', border: '2px solid #fecaca', display: 'grid', placeItems: 'center', fontSize: 28, margin: '0 auto 16px' }}>
+            🔒
+          </div>
+          <h2 style={{ fontSize: 20, fontWeight: 900, color: '#0f172a', margin: '0 0 10px' }}>
+            Acceso solo para Super Admin
+          </h2>
+          <p style={{ fontSize: 14, color: '#475569', margin: '0 0 18px', lineHeight: 1.5 }}>
+            Estás conectado con <strong>{currentUser.email}</strong>, que no tiene permisos de Super Admin.
+          </p>
+          <button
+            className="btn btn-primary btn-block"
+            type="button"
+            style={{ height: 48, borderRadius: 12, fontWeight: 800, background: '#1e3a8a', marginBottom: 10 }}
+            onClick={() => void logout()}
+          >
+            Cerrar sesión e ingresar como Super Admin
+          </button>
+          <a href="/seleccionar-rol" className="btn btn-secondary btn-block" style={{ height: 44, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>
+            Volver a mi panel
+          </a>
+        </div>
+      </main>
+    )
+  }
   return <>{children}</>
 }
 
@@ -221,7 +248,10 @@ function VenueRedirectScreen({ venueName, targetUrl }: { venueName: string; targ
 function VenueRedirectGuard({ children }: { children: ReactNode }) {
   const { currentUser, activeVenue } = useApp()
 
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/ingresar'))
+  ) {
     return <>{children}</>
   }
 
