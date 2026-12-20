@@ -120,6 +120,7 @@ function GatePageContent() {
     !isMasterAdmin &&
     activeVenue &&
     !activeVenue.isDemo &&
+    !activeVenue.freeLocation &&
     activeVenue.address &&
     activeVenue.address.trim() &&
     activeVenue.latitude &&

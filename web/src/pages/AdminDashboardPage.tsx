@@ -509,6 +509,29 @@ export function AdminDashboardPage() {
     }
   }
 
+  async function handleToggleVenueOverride(
+    v: Venue,
+    field: 'freeLocation' | 'freeEventDate' | 'freeSchedule',
+    label: string
+  ) {
+    const currentVal = Boolean(v[field])
+    const nextVal = !currentVal
+    const confirmMsg = nextVal
+      ? `¿Liberar "${label}" para "${v.name}"?\n(Podés volver a activarlo cuando quieras desde acá.)`
+      : `¿Volver a exigir "${label}" para "${v.name}"?`
+    if (!window.confirm(confirmMsg)) return
+    try {
+      await updateVenue(v.id, { [field]: nextVal })
+      setMessage(
+        nextVal
+          ? `⚠️ "${label}" LIBERADO en "${v.name}" (modo emergencia activo).`
+          : `✅ "${label}" RESTAURADO a modo normal en "${v.name}".`
+      )
+    } catch (err: any) {
+      setMessage(`Error al cambiar ${label}: ${err?.message || 'Error desconocido'}`)
+    }
+  }
+
   async function handleRegisterVenuePayment(v: Venue) {
     const now = new Date()
     const nextDue = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
@@ -1469,6 +1492,45 @@ export function AdminDashboardPage() {
                           onClick={() => handleOpenEditButtons(v)}
                         >
                           🎛️ Botones
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn-reset"
+                          style={{
+                            background: v.freeLocation ? '#ea580c' : '#e2e8f0',
+                            color: v.freeLocation ? '#fff' : '#334155',
+                            fontWeight: 800,
+                          }}
+                          title="Permite escanear desde cualquier ubicación sin borrar la dirección guardada"
+                          onClick={() => void handleToggleVenueOverride(v, 'freeLocation', 'GPS / Dirección')}
+                        >
+                          {v.freeLocation ? '⚠️ GPS Libre ON' : '📍 GPS Libre'}
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn-reset"
+                          style={{
+                            background: v.freeEventDate ? '#ea580c' : '#e2e8f0',
+                            color: v.freeEventDate ? '#fff' : '#334155',
+                            fontWeight: 800,
+                          }}
+                          title="Libera SOLO la fecha del evento; sigue controlando el horario límite del cupón"
+                          onClick={() => void handleToggleVenueOverride(v, 'freeEventDate', 'Fecha de Evento')}
+                        >
+                          {v.freeEventDate ? '⚠️ Fecha Libre ON' : '📅 Fecha Libre'}
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn-reset"
+                          style={{
+                            background: v.freeSchedule ? '#ea580c' : '#e2e8f0',
+                            color: v.freeSchedule ? '#fff' : '#334155',
+                            fontWeight: 800,
+                          }}
+                          title="Libera SOLO el horario límite del cupón (permite escanear fuera de hora)"
+                          onClick={() => void handleToggleVenueOverride(v, 'freeSchedule', 'Horarios Límite')}
+                        >
+                          {v.freeSchedule ? '⚠️ Horario Libre ON' : '🕐 Horario Libre'}
                         </button>
                         <button
                           type="button"

@@ -34,7 +34,7 @@ import {
 import { auth, db, secondaryAuth } from '../lib/firebase'
 import { ticketCode } from '../lib/ids'
 import { defaultQrCatalog } from '../lib/qrCatalog'
-import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate, getActiveNightDates } from '../lib/dateUtils'
+import { formatCouponSchedule, checkCouponScheduleValidity, getCouponBaseDate, getActiveNightDates, getOperationalDateString } from '../lib/dateUtils'
 
 import type { AppData, ClubEvent, CouponTemplateConfig, EventStatus, Limitation, QrCatalogItem, Role, Ticket, TicketItem, TicketKind, User, Venue } from '../types'
 import { defaultCouponTemplate, defaultVenueVisibleButtons, isVenueEnabled } from '../types'
@@ -1217,9 +1217,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const sellerName = ticket.sellerName || (seller ? seller.name : 'Vendedor General')
 
       // Lookup Event & Venue & Coupon (usar el evento real del ticket, nunca depender de issuedAt)
-      const event = data.events.find((e) => e.id === ticket!.eventId)
+      const rawEvent = data.events.find((e) => e.id === ticket!.eventId)
+      const freeEventDate = Boolean(ticketVenueObj?.freeEventDate)
+      const freeSchedule = Boolean(ticketVenueObj?.freeSchedule)
+      // Si "Fecha Libre" está activo, evaluamos el horario límite contra la noche operativa actual
+      // (libera SOLO la fecha del evento; el horario límite del cupón se sigue respetando).
+      const event: ClubEvent | undefined = freeEventDate
+        ? ({
+            ...(rawEvent || {
+              id: ticket.eventId || 'free-date-event',
+              name: 'Evento Activo',
+              venue: '',
+              venueId: ticket.venueId,
+              doorsOpen: '23:59',
+              status: 'activo',
+              notes: '',
+              createdBy: '',
+              createdAt: '',
+            }),
+            date: getOperationalDateString(),
+          } as ClubEvent)
+        : rawEvent
       const coupon = data.qrCatalog.find((q) => q.id === ticket.couponId)
-      const ticketVenue = event?.venue || ''
+      const ticketVenue = rawEvent?.venue || event?.venue || ''
       const baseDate = getCouponBaseDate(event, coupon)
       const formattedDate = `${String(baseDate.getDate()).padStart(2, '0')}/${String(baseDate.getMonth() + 1).padStart(2, '0')}`
 
@@ -1340,8 +1360,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // 2. Check Expiration
-      if (!validity.ok) {
+      // 2. Check Expiration (omitido solo si el Super Admin activó "Horario Libre")
+      if (!freeSchedule && !validity.ok) {
         return {
           ok: false,
           reason: validity.reason || 'expired',

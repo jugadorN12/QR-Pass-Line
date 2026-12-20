@@ -82,6 +82,9 @@ export type Venue = {
   brandStrongColor?: string
   backgroundColor?: string
   redirectUrl?: string
+  freeLocation?: boolean
+  freeEventDate?: boolean
+  freeSchedule?: boolean
   createdAt: string
 }
 
